@@ -432,8 +432,8 @@ document.documentElement.classList.toggle('dark', theme === 'dark');
 
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
-SUPABASE_SERVICE_ROLE_KEY=eyJ...       # Server-side only, for admin ops
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SECRET_KEY=sb_secret_...       # Server-side only, for admin ops
 
 # Database (Supabase Postgres direct connection)
 DATABASE_URL=postgresql://postgres:[password]@db.[project-ref].supabase.co:5432/postgres
@@ -446,7 +446,7 @@ NEXT_PUBLIC_APP_URL=https://brainbook.pages.dev
 ```
 
 > [!CAUTION]
-> `SUPABASE_SERVICE_ROLE_KEY` must **never** be exposed to the client. Only use in server actions and API routes. Prefix client-safe vars with `NEXT_PUBLIC_`.
+> `SUPABASE_SECRET_KEY` must **never** be exposed to the client. Only use in server actions and API routes. Prefix client-safe vars with `NEXT_PUBLIC_`.
 
 ---
 

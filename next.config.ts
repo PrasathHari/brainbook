@@ -1,17 +1,9 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
-  },
+  // Standard Next.js configuration
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  allowedDevOrigins: ['[IP_ADDRESS]']
 };
 
 export default nextConfig;
