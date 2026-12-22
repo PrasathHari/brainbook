@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { LogOut, User as UserIcon } from 'lucide-react';
 import { useState } from 'react';
+import { clearOfflineStore } from '@/lib/offline-store';
 
 interface UserMenuProps {
   userEmail?: string;
@@ -22,6 +23,7 @@ export function UserMenu({ userEmail, userName }: UserMenuProps) {
 
     const supabase = createClient();
     await supabase.auth.signOut();
+    await clearOfflineStore().catch(() => {});
     if (typeof window !== 'undefined' && 'caches' in window) {
       await caches.delete('brainbook-pages-v2').catch(() => {});
     }

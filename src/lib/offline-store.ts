@@ -303,6 +303,41 @@ export async function getOfflineSnapshot(): Promise<OfflineSnapshot | null> {
   return await idbGet<OfflineSnapshot>(SNAPSHOT_KEY);
 }
 
+export async function clearOfflineStore(): Promise<void> {
+  memoryQueue = null;
+  lastQueueTs = 0;
+
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(QUEUE_LOCAL_KEY);
+      window.localStorage.removeItem(`brainbook_${QUEUE_KEY}`);
+      window.localStorage.removeItem(`brainbook_${SNAPSHOT_KEY}`);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  try {
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(QUEUE_KEY);
+      store.delete(SNAPSHOT_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error('IndexedDB clear failed'));
+      };
+    });
+  } catch {
+    // Ignore IndexedDB errors if unavailable
+  }
+}
+
 /**
  * Deterministically replay un-synced offline mutations onto a base notes list.
  */

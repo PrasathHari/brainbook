@@ -18,6 +18,11 @@ test.describe('Authentication, Route Protection, Dark Mode & PWA', () => {
 
       await page.goto('/archive');
       await expect(page).toHaveURL(/\/login/);
+
+      const unauthApi = await page.request.post('/api/categorise', {
+        data: { noteId: 'test', content: 'test', userId: 'test' },
+      });
+      expect(unauthApi.status()).toBe(401);
     });
 
     test('completes Google OAuth PKCE flow via /auth/callback, seeds categories, and signs out', async ({
@@ -87,10 +92,21 @@ test.describe('Authentication, Route Protection, Dark Mode & PWA', () => {
     expect(iconSvg.status()).toBe(200);
   });
 
-  test('categorise API rejects incomplete payloads', async ({ request }) => {
-    const res = await request.post('/api/categorise', {
+  test('categorise API rejects incomplete payloads and mismatched userId', async ({
+    request,
+  }) => {
+    const incompleteRes = await request.post('/api/categorise', {
       data: { content: 'test' },
     });
-    expect(res.status()).toBe(400);
+    expect(incompleteRes.status()).toBe(400);
+
+    const forbiddenRes = await request.post('/api/categorise', {
+      data: {
+        noteId: '00000000-0000-0000-0000-000000000000',
+        content: 'test',
+        userId: '00000000-0000-0000-0000-000000000001',
+      },
+    });
+    expect(forbiddenRes.status()).toBe(403);
   });
 });
