@@ -473,10 +473,10 @@ export function NoteCard({
           </div>
         ) : (
           <>
-            {/* Header / Content Row */}
-            <div className="flex items-start justify-between gap-2.5">
-              {!isEditing && (
-                <div className="flex items-center gap-1 mt-0.5 shrink-0">
+            {/* Header Row: drag, complete/shared, category description, and quick actions */}
+            {!isEditing && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 relative">
                   {isDraggable && onDragHandlePointerDown && (
                     <button
                       type="button"
@@ -491,7 +491,7 @@ export function NoteCard({
                           onMovePriority?.(note.id, 'down');
                         }
                       }}
-                      className="p-0.5 -ml-1 rounded-md text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none transition-opacity"
+                      className="p-0.5 -ml-1 rounded-md text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none transition-opacity shrink-0"
                       title="Drag to reorder priority (or use Up/Down arrows)"
                       aria-label="Drag to reorder priority"
                     >
@@ -533,10 +533,142 @@ export function NoteCard({
                       <Users className="w-4 h-4" />
                     </span>
                   )}
-                </div>
-              )}
 
-              {/* Note Content / Inline WYSIWYG Editor */}
+                  {/* Category / Description Chip */}
+                  {isClassifying ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 animate-pulse truncate">
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      <span>Classifying...</span>
+                    </span>
+                  ) : note.category ? (
+                    isOwner ? (
+                      <button
+                        onClick={() => setShowCategoryMenu(!showCategoryMenu)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors truncate"
+                        title="Click to change category"
+                      >
+                        <span>{note.category.emoji}</span>
+                        <span className="capitalize truncate">{note.category.name}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate">
+                        <span>{note.category.emoji}</span>
+                        <span className="capitalize truncate">{note.category.name}</span>
+                      </span>
+                    )
+                  ) : isOwner ? (
+                    <button
+                      onClick={() => setShowCategoryMenu(!showCategoryMenu)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0"
+                    >
+                      <Tag className="w-3 h-3" />
+                      <span>Tag category</span>
+                    </button>
+                  ) : null}
+
+                  {/* Category Change Dropdown (Owner only) */}
+                  {isOwner && showCategoryMenu && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setShowCategoryMenu(false)}
+                      />
+                      <div className="absolute left-0 top-full mt-1.5 w-44 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1 z-40">
+                        <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                          Select Category
+                        </div>
+                        {allCategories.map((c) => (
+                          <button
+                            key={c.id}
+                            onClick={() => handleSelectCategory(c.id)}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors capitalize text-left"
+                          >
+                            <span>{c.emoji}</span>
+                            <span>{c.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Top-Right Quick Actions */}
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {onToggleCollapse && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleCollapse(note.id)}
+                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+                      title="Collapse card"
+                      aria-label="Collapse card"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      onClick={() => setIsEditing(true)}
+                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+                      title="Edit note"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {/* Share & Manage Access Button (Owner only) */}
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => setShowShareModal(true)}
+                      className={`p-1.5 rounded-lg transition-all ${
+                        shares.length > 0
+                          ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                          : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                      title="Share & manage access"
+                      aria-label="Share note"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {/* Archive / Restore Button (Owner only) */}
+                  {isOwner && (
+                    <button
+                      onClick={() => onToggleArchive(note.id)}
+                      className={`p-1.5 rounded-lg transition-colors ${note.isArchived
+                        ? 'text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+                        : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      title={note.isArchived ? 'Restore to active notes' : 'Archive note'}
+                    >
+                      {note.isArchived ? (
+                        <ArchiveRestore className="w-3.5 h-3.5" />
+                      ) : (
+                        <Archive className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+
+                  {isOwner && !isArchiveView && (
+                    <button
+                      onClick={() => onPin(note.id)}
+                      className={`p-1.5 rounded-lg transition-colors ${note.isPinned
+                        ? 'text-amber-500 hover:bg-amber-100 dark:hover:bg-amber-950/40'
+                        : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      title={note.isPinned ? 'Unpin note' : 'Pin to top'}
+                    >
+                      <Pin className={`w-3.5 h-3.5 ${note.isPinned ? 'fill-amber-500' : ''}`} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Content Container: full card width separate from header */}
+            <div className={isEditing ? 'w-full' : 'mt-2.5 w-full'}>
               {isEditing && canEdit ? (
                 <RichTextEditor
                   initialContent={note.content}
@@ -546,7 +678,7 @@ export function NoteCard({
                   onCancel={() => setIsEditing(false)}
                 />
               ) : (
-                <div className="flex-1 min-w-0">
+                <div className="w-full min-w-0">
                   <RichTextContent
                     content={note.content}
                     isStrikethrough={note.isCompleted || isCompleting}
@@ -563,7 +695,7 @@ export function NoteCard({
 
                   {/* Due Date Badge for TODOs */}
                   {isTodo && (canEdit || Boolean(note.dueDate)) && (
-                    <div className="mt-1.5 flex items-center gap-2">
+                    <div className="mt-2 flex items-center gap-2">
                       <div className="relative">
                         {canEdit ? (
                           <button
@@ -655,81 +787,6 @@ export function NoteCard({
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
-
-              {/* Top-Right Quick Actions */}
-              {!isEditing && (
-                <div className="flex items-center gap-0.5 shrink-0">
-                  {onToggleCollapse && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleCollapse(note.id)}
-                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                      title="Collapse card"
-                      aria-label="Collapse card"
-                    >
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {canEdit && (
-                    <button
-                      onClick={() => setIsEditing(true)}
-                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                      title="Edit note"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {/* Share & Manage Access Button (Owner only) */}
-                  {isOwner && (
-                    <button
-                      type="button"
-                      onClick={() => setShowShareModal(true)}
-                      className={`p-1.5 rounded-lg transition-all ${
-                        shares.length > 0
-                          ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-                          : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                      title="Share & manage access"
-                      aria-label="Share note"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {/* Archive / Restore Button (Owner only) */}
-                  {isOwner && (
-                    <button
-                      onClick={() => onToggleArchive(note.id)}
-                      className={`p-1.5 rounded-lg transition-colors ${note.isArchived
-                        ? 'text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
-                        : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      title={note.isArchived ? 'Restore to active notes' : 'Archive note'}
-                    >
-                      {note.isArchived ? (
-                        <ArchiveRestore className="w-3.5 h-3.5" />
-                      ) : (
-                        <Archive className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-
-                  {isOwner && !isArchiveView && (
-                    <button
-                      onClick={() => onPin(note.id)}
-                      className={`p-1.5 rounded-lg transition-colors ${note.isPinned
-                        ? 'text-amber-500 hover:bg-amber-100 dark:hover:bg-amber-950/40'
-                        : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      title={note.isPinned ? 'Unpin note' : 'Pin to top'}
-                    >
-                      <Pin className={`w-3.5 h-3.5 ${note.isPinned ? 'fill-amber-500' : ''}`} />
-                    </button>
                   )}
                 </div>
               )}
@@ -864,66 +921,9 @@ export function NoteCard({
               </div>
             )}
 
-            {/* Footer: Category Tag, Timestamp, Sharing Badges, Delete */}
+            {/* Footer: Timestamp, Sharing Badges, Sync Status, Delete */}
             <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
               <div className="flex flex-wrap items-center gap-2 relative">
-                {/* Category Chip */}
-                {isClassifying ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 animate-pulse">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Classifying...</span>
-                  </span>
-                ) : note.category ? (
-                  isOwner ? (
-                    <button
-                      onClick={() => setShowCategoryMenu(!showCategoryMenu)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                      title="Click to change category"
-                    >
-                      <span>{note.category.emoji}</span>
-                      <span className="capitalize">{note.category.name}</span>
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                      <span>{note.category.emoji}</span>
-                      <span className="capitalize">{note.category.name}</span>
-                    </span>
-                  )
-                ) : isOwner ? (
-                  <button
-                    onClick={() => setShowCategoryMenu(!showCategoryMenu)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    <Tag className="w-3 h-3" />
-                    <span>Tag category</span>
-                  </button>
-                ) : null}
-
-                {/* Category Change Dropdown (Owner only) */}
-                {isOwner && showCategoryMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-30"
-                      onClick={() => setShowCategoryMenu(false)}
-                    />
-                    <div className="absolute left-0 bottom-full mb-1.5 w-44 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1 z-40">
-                      <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                        Select Category
-                      </div>
-                      {allCategories.map((c) => (
-                        <button
-                          key={c.id}
-                          onClick={() => handleSelectCategory(c.id)}
-                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors capitalize text-left"
-                        >
-                          <span>{c.emoji}</span>
-                          <span>{c.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
                 {/* Timestamp */}
                 <span className="text-[11px] text-slate-400 dark:text-slate-500">
                   {isArchiveView
