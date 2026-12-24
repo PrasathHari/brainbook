@@ -1,8 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-
-const apiKey = process.env.GOOGLE_AI_API_KEY || '';
-const baseUrl = process.env.GEMINI_BASE_URL || undefined;
-const configuredModel = process.env.GEMINI_MODEL?.trim();
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 const DEFAULT_MODEL_CANDIDATES = [
   'gemini-3.8-flash',
@@ -11,18 +8,33 @@ const DEFAULT_MODEL_CANDIDATES = [
   'gemini-3-flash-preview',
 ];
 
-const MODEL_CANDIDATES = Array.from(
-  new Set(
-    configuredModel
-      ? [configuredModel, ...DEFAULT_MODEL_CANDIDATES]
-      : DEFAULT_MODEL_CANDIDATES
-  )
-);
-
 const TOTAL_TIMEOUT_MS = 45_000;
 const RETRY_BASE_DELAY_MS = 400;
 
-const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
+function getGeminiEnv(): {
+  apiKey: string;
+  baseUrl?: string;
+  configuredModel?: string;
+} {
+  let cfEnv:
+    | {
+        GOOGLE_AI_API_KEY?: string;
+        GEMINI_BASE_URL?: string;
+        GEMINI_MODEL?: string;
+      }
+    | undefined;
+  try {
+    cfEnv = getCloudflareContext()?.env as typeof cfEnv;
+  } catch {
+    // Not running inside a Cloudflare Worker request context (local dev, E2E, CLI)
+  }
+
+  return {
+    apiKey: cfEnv?.GOOGLE_AI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
+    baseUrl: cfEnv?.GEMINI_BASE_URL || process.env.GEMINI_BASE_URL || undefined,
+    configuredModel: (cfEnv?.GEMINI_MODEL || process.env.GEMINI_MODEL)?.trim(),
+  };
+}
 
 export interface CategoryClassification {
   category: string;
@@ -77,14 +89,12 @@ function isTransientCapacityError(error: unknown): boolean {
 }
 
 async function generateWithTimeout(
+  genAI: GoogleGenerativeAI,
   modelName: string,
+  baseUrl: string | undefined,
   prompt: string,
   timeoutMs: number
 ): Promise<string> {
-  if (!genAI) {
-    throw new Error('GOOGLE_AI_API_KEY is not configured');
-  }
-
   const model = genAI.getGenerativeModel(
     {
       model: modelName,
@@ -119,9 +129,19 @@ export async function classifyNoteWithGemini(
   content: string,
   existingCategories: { name: string; emoji: string }[]
 ): Promise<CategoryClassification> {
-  if (!genAI) {
+  const { apiKey, baseUrl, configuredModel } = getGeminiEnv();
+  if (!apiKey) {
     throw new Error('GOOGLE_AI_API_KEY is not configured');
   }
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const modelCandidates = Array.from(
+    new Set(
+      configuredModel
+        ? [configuredModel, ...DEFAULT_MODEL_CANDIDATES]
+        : DEFAULT_MODEL_CANDIDATES
+    )
+  );
 
   const categoriesFormatted = existingCategories
     .map((c) => `- ${c.name} ${c.emoji}`)
@@ -153,7 +173,7 @@ Respond with exactly this JSON structure:
   const deadline = Date.now() + TOTAL_TIMEOUT_MS;
   let lastError: unknown;
 
-  for (const modelName of MODEL_CANDIDATES) {
+  for (const modelName of modelCandidates) {
     // Retry once on transient 503/429 before moving to the next fallback model
     const maxAttemptsForModel = 2;
 
@@ -163,7 +183,9 @@ Respond with exactly this JSON structure:
 
       try {
         const responseText = await generateWithTimeout(
+          genAI,
           modelName,
+          baseUrl,
           prompt,
           remainingMs
         );

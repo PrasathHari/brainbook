@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brainbook",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "keep_vars": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_RxvGAdNBs0o7Yx-wkBYQhg_TXnE7WUa",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://erxsoxqotoytmswenftw.supabase.co"
+  },
+  // Optional: enable Hyperdrive once created via `npx wrangler hyperdrive create brainbook-db --connection-string="..."`
+  // "hyperdrive": [
+  //   {
+  //     "binding": "HYPERDRIVE",
+  //     "id": "REPLACE_WITH_YOUR_HYPERDRIVE_ID"
+  //   }
+  // ],
+  "observability": {
+    "enabled": true
+  }
+}
