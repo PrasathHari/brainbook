@@ -10,7 +10,6 @@ import { CategoryFilter } from './CategoryFilter';
 import { LabelFilter } from './LabelFilter';
 import { SearchBar } from './SearchBar';
 import { InstallPrompt } from './InstallPrompt';
-import { SuggestedCategoryBanner } from './SuggestedCategoryBanner';
 import { EmptyState } from './EmptyState';
 import { CaptureInput } from './CaptureInput';
 import { stripHtml } from '@/lib/rich-text';
@@ -38,8 +37,6 @@ import {
   deleteNote,
   togglePin,
   assignCategory,
-  acceptSuggestedCategory,
-  dismissSuggestedCategory,
   updateNote,
   toggleComplete,
   toggleArchive,
@@ -123,10 +120,6 @@ export function NotesFeed({
   const [isSyncing, setIsSyncing] = useState(false);
   const syncingRef = useRef(false);
   const flushQueueRef = useRef<() => Promise<void>>(async () => {});
-
-  // 45s polling timeout tracker
-  const [pollingTimedOut, setPollingTimedOut] = useState(false);
-  const pollingStartRef = useRef<number | null>(null);
 
   // Sync state if server re-renders (preserving any pending offline mutations)
   if (initialNotes !== prevInitialNotes) {
@@ -355,58 +348,6 @@ export function NotesFeed({
     }, 5000);
   };
 
-  // If any synced note has aiStatus === 'pending', poll router.refresh() every 2s, but timeout in 45s
-  const hasPendingNotes =
-    isOnline &&
-    notes.some((n) => n.aiStatus === 'pending' && !n.id.startsWith('offline-'));
-
-  if (!hasPendingNotes && pollingTimedOut) {
-    setPollingTimedOut(false);
-  }
-
-  useEffect(() => {
-    if (!hasPendingNotes) {
-      pollingStartRef.current = null;
-      return;
-    }
-
-    if (pollingTimedOut) return;
-
-    if (!pollingStartRef.current) {
-      pollingStartRef.current = Date.now();
-    }
-
-    // 45s Timeout
-    const timeoutTimer = setTimeout(() => {
-      setPollingTimedOut(true);
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.aiStatus === 'pending' ? { ...n, aiStatus: 'failed' } : n
-        )
-      );
-    }, 45000);
-
-    const interval = setInterval(() => {
-      if (
-        pollingStartRef.current &&
-        Date.now() - pollingStartRef.current >= 45000
-      ) {
-        setPollingTimedOut(true);
-        clearInterval(interval);
-        return;
-      }
-
-      startTransition(() => {
-        router.refresh();
-      });
-    }, 2000);
-
-    return () => {
-      clearInterval(interval);
-      clearTimeout(timeoutTimer);
-    };
-  }, [hasPendingNotes, pollingTimedOut, router]);
-
   // Handle capture (online Server Action with seamless IndexedDB offline fallback)
   const handleCapture = async (content: string) => {
     const minOrder = notes.reduce(
@@ -430,8 +371,6 @@ export function NotesFeed({
       isCompleted: false,
       isArchived: false,
       dueDate: null,
-      aiStatus: offlineFirst ? 'done' : 'pending',
-      suggestedCategory: null,
       createdAt: now,
       updatedAt: now,
       category: null,
@@ -471,7 +410,7 @@ export function NotesFeed({
       if (isNetworkOrOfflineError(err)) {
         const offlineId = `offline-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const fallbackNotes = nextNotes.map((n) =>
-          n.id === tempId ? { ...n, id: offlineId, aiStatus: 'done' } : n
+          n.id === tempId ? { ...n, id: offlineId } : n
         );
         setIsOnline(false);
         setNotes(fallbackNotes);
@@ -565,21 +504,9 @@ export function NotesFeed({
 
   // Edit inline
   const handleUpdateContent = async (id: string, content: string) => {
-    const plainNext = stripHtml(content).trim();
-    const isOfflineTarget =
-      !isOnline ||
-      id.startsWith('offline-') ||
-      (typeof navigator !== 'undefined' && !navigator.onLine);
-
-    const nextNotes = notes.map((n) => {
-      if (n.id !== id) return n;
-      const textChanged = stripHtml(n.content).trim() !== plainNext;
-      return {
-        ...n,
-        content,
-        aiStatus: !isOfflineTarget && textChanged ? 'pending' : n.aiStatus,
-      };
-    });
+    const nextNotes = notes.map((n) =>
+      n.id === id ? { ...n, content } : n
+    );
     setNotes(nextNotes);
 
     await runMutationWithOfflineQueue(
@@ -751,7 +678,7 @@ export function NotesFeed({
     const matchedCategory = availableCategories.find((c) => c.id === categoryId);
     const nextNotes = notes.map((n) =>
       n.id === noteId
-        ? { ...n, categoryId, category: matchedCategory || null, suggestedCategory: null }
+        ? { ...n, categoryId, category: matchedCategory || null }
         : n
     );
     setNotes(nextNotes);
@@ -767,20 +694,6 @@ export function NotesFeed({
       },
       () => assignCategory(noteId, categoryId)
     );
-  };
-
-  const handleAcceptSuggestion = async (noteId: string) => {
-    await acceptSuggestedCategory(noteId);
-    startTransition(() => {
-      router.refresh();
-    });
-  };
-
-  const handleDismissSuggestion = async (noteId: string) => {
-    await dismissSuggestedCategory(noteId);
-    startTransition(() => {
-      router.refresh();
-    });
   };
 
   const handleSharesChange = (noteId: string, nextShares: NoteShareInfo[]) => {
@@ -859,10 +772,6 @@ export function NotesFeed({
 
     return true;
   });
-
-  const notesWithSuggestions = activeNotes.filter((n) =>
-    Boolean(n.suggestedCategory)
-  );
 
   // Collapse helpers
   const isCardCollapsed = (noteId: string) =>
@@ -1170,16 +1079,7 @@ export function NotesFeed({
         </section>
       )}
 
-      {/* 5. AI Suggestions Banner */}
-      <section>
-        <SuggestedCategoryBanner
-          notesWithSuggestions={notesWithSuggestions}
-          onAccept={handleAcceptSuggestion}
-          onDismiss={handleDismissSuggestion}
-        />
-      </section>
-
-      {/* 6. Active Notes List */}
+      {/* 5. Active Notes List */}
       <section className="space-y-3 pt-1">
         {filteredNotes.length > 0 && (
           <div className="flex items-center justify-between text-xs text-slate-400 dark:text-slate-500 px-1">

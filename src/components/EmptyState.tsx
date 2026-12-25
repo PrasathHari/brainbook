@@ -16,7 +16,7 @@ export function EmptyState({ filtered }: EmptyStateProps) {
       <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-sm mt-1">
         {filtered
           ? 'Try switching to another category or capture something new above.'
-          : 'Dump your thoughts above! AI will automatically categorize them into wishlist, music, places, todos, and more.'}
+          : 'Dump your thoughts above! Organize them with categories, tags, and due dates.'}
       </p>
     </div>
   );

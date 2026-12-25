@@ -371,8 +371,6 @@ export function applyOfflineQueueToNotes(
             isCompleted: false,
             isArchived: false,
             dueDate: null,
-            aiStatus: 'done',
-            suggestedCategory: null,
             createdAt: new Date(m.createdAt),
             updatedAt: new Date(m.createdAt),
             category: null,
@@ -420,7 +418,7 @@ export function applyOfflineQueueToNotes(
         const matched = categories.find((c) => c.id === m.categoryId) || null;
         result = result.map((n) =>
           n.id === m.noteId
-            ? { ...n, categoryId: m.categoryId, category: matched, suggestedCategory: null }
+            ? { ...n, categoryId: m.categoryId, category: matched }
             : n
         );
         break;

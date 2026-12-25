@@ -48,7 +48,7 @@ export function AppHeader({
                   BrainBook
                 </h1>
                 <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">
-                  AI Auto-Categorized
+                  Quick Note Capture
                 </p>
               </div>
             </Link>

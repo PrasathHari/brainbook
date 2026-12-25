@@ -70,7 +70,7 @@ function LoginForm() {
         Capture at the speed of thought.
       </h1>
       <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-        Dump your thoughts, bookmarks, and todos. AI automatically categorizes and organizes everything for you.
+        Dump your thoughts, bookmarks, and todos. Organize everything with categories, tags, and shared notes.
       </p>
 
       {(isOffline || errorParam || errorMessage) && (
@@ -157,7 +157,7 @@ export default function LoginPage() {
 
       {/* Footer */}
       <footer className="text-xs text-slate-400 dark:text-slate-600 text-center">
-        Powered by Gemini 2.0 & Supabase Postgres
+        Powered by Supabase Postgres
       </footer>
     </div>
   );

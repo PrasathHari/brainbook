@@ -117,7 +117,7 @@ test.describe('Offline PWA Support & IndexedDB Sync Queue', () => {
     await expect(getNoteCard(page, postReloadEdited)).toBeVisible();
     await expect(page.getByText('2 pending')).toBeVisible();
 
-    // Restore network connection -> triggers automatic sync & AI categorisation
+    // Restore network connection -> triggers automatic sync
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
 

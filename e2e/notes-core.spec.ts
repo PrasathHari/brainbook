@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { captureNote, deleteNoteIfPresent, getNoteCard } from './helpers';
 
-test.describe('Core Notes: Capture, AI Categorisation, WYSIWYG Edit, Pin, Due Date', () => {
-  test('captures note, resolves AI classification, overrides category, sets due date, edits inline with WYSIWYG, and pins', async ({
+test.describe('Core Notes: Capture, Categories, WYSIWYG Edit, Pin, Due Date', () => {
+  test('captures note, assigns category, sets due date, edits inline with WYSIWYG, and pins', async ({
     page,
   }) => {
     const uniqueSuffix = Date.now();
@@ -13,12 +13,7 @@ test.describe('Core Notes: Capture, AI Categorisation, WYSIWYG Edit, Pin, Due Da
     await page.goto('/');
 
     // 1. Capture first note (optimistic render + DB save)
-    const card1 = await captureNote(page, initialText);
-
-    // Wait for AI categorisation (or fallback) to settle from "Classifying..."
-    await expect(card1.getByText('Classifying...')).toBeHidden({
-      timeout: 25_000,
-    });
+    await captureNote(page, initialText);
 
     // Reload to verify DB persistence
     await page.reload();
@@ -80,9 +75,6 @@ test.describe('Core Notes: Capture, AI Categorisation, WYSIWYG Edit, Pin, Due Da
 
     // 5. Pin / Unpin ordering
     await captureNote(page, secondText);
-    await expect(getNoteCard(page, secondText).getByText('Classifying...')).toBeHidden({
-      timeout: 25_000,
-    });
 
     // Pin the first (lower) note so it moves above secondText, waiting for the Server Action to commit
     const cardToPin = getNoteCard(page, editedText);

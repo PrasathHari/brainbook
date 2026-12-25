@@ -3,9 +3,9 @@ import { ServiceWorkerRegister } from '@/components/ServiceWorkerRegister';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'BrainBook — Instant Note Capture & AI Auto-Categorisation',
+  title: 'BrainBook — Instant Note Capture & Organization',
   description:
-    'A lightning-fast note capture app that auto-categorises your thoughts so you don\'t have to.',
+    'A lightning-fast note capture app with offline support, rich editing, categories, tags, and sharing.',
   manifest: '/manifest.json',
   icons: {
     icon: '/icons/icon-192x192.png',

@@ -121,42 +121,6 @@ function buildSessionResponse(user: MockUser) {
   };
 }
 
-function classifyWithMockGemini(promptText: string): string {
-  const noteMatch = promptText.match(/USER NOTE:\s*"([\s\S]*?)"\s*Respond with exactly/i);
-  const noteText = (noteMatch?.[1] ?? promptText).toLowerCase();
-
-  if (noteText.includes('__ai_invalid_json__')) {
-    return 'not-valid-json-{';
-  }
-  if (noteText.includes('__new_cat_suggest__')) {
-    return JSON.stringify({
-      category: 'book-rec',
-      emoji: '📚',
-      isNew: true,
-    });
-  }
-  if (/(keyboard|buy|milk|bread|airpods|shop)/.test(noteText)) {
-    return JSON.stringify({ category: 'wishlist', emoji: '🛒', isNew: false });
-  }
-  if (/(random access|nujabes|song|music|album|queen)/.test(noteText)) {
-    return JSON.stringify({ category: 'music', emoji: '🎵', isNew: false });
-  }
-  if (/(pondicherry|restaurant|visit|trip|place)/.test(noteText)) {
-    return JSON.stringify({ category: 'place', emoji: '📍', isNew: false });
-  }
-  if (/(dentist|gym|todo|task|submit)/.test(noteText)) {
-    return JSON.stringify({ category: 'todo', emoji: '✅', isNew: false });
-  }
-  if (/(idea|brainstorm|concept)/.test(noteText)) {
-    return JSON.stringify({ category: 'idea', emoji: '💡', isNew: false });
-  }
-  if (/(quote|saying)/.test(noteText)) {
-    return JSON.stringify({ category: 'quote', emoji: '💬', isNew: false });
-  }
-
-  return JSON.stringify({ category: 'misc', emoji: '📝', isNew: false });
-}
-
 async function startMockAuthServer(): Promise<http.Server> {
   const usersById = new Map<string, MockUser>();
   const usersByEmail = new Map<string, MockUser>();
@@ -357,39 +321,6 @@ async function startMockAuthServer(): Promise<http.Server> {
   return server;
 }
 
-async function startMockGeminiServer(): Promise<http.Server> {
-  const server = http.createServer(async (req, res) => {
-    if (req.method === 'POST' && req.url?.includes(':generateContent')) {
-      const body = await readJsonBody(req);
-      const contents = body.contents as
-        | Array<{ parts?: Array<{ text?: string }> }>
-        | undefined;
-      const promptText = contents?.[0]?.parts?.[0]?.text || '';
-      const responseText = classifyWithMockGemini(promptText);
-
-      sendJson(res, 200, {
-        candidates: [
-          {
-            content: {
-              parts: [{ text: responseText }],
-              role: 'model',
-            },
-            finishReason: 'STOP',
-          },
-        ],
-      });
-      return;
-    }
-
-    sendJson(res, 404, { error: 'Not found' });
-  });
-
-  await new Promise<void>((resolve) => {
-    server.listen(E2E_PORTS.geminiMock, '127.0.0.1', () => resolve());
-  });
-  return server;
-}
-
 async function startEphemeralPostgres() {
   const pglite = new PGlite();
   await pglite.waitReady;
@@ -434,9 +365,6 @@ async function main() {
   console.log('[E2E] Starting local Mock Supabase Auth server...');
   const authServer = await startMockAuthServer();
 
-  console.log('[E2E] Starting local Mock Gemini AI server...');
-  const geminiServer = await startMockGeminiServer();
-
   console.log('[E2E] Building Next.js test bundle (.next-e2e)...');
   const buildResult = spawnSync(
     'npx',
@@ -451,7 +379,6 @@ async function main() {
   if (buildResult.status !== 0) {
     await Promise.all([
       new Promise<void>((r) => authServer.close(() => r())),
-      new Promise<void>((r) => geminiServer.close(() => r())),
       socketServer.stop().then(() => pglite.close()),
     ]);
     process.exit(buildResult.status ?? 1);
@@ -476,7 +403,6 @@ async function main() {
     nextProc.kill('SIGTERM');
     await Promise.allSettled([
       new Promise<void>((r) => authServer.close(() => r())),
-      new Promise<void>((r) => geminiServer.close(() => r())),
       socketServer.stop().then(() => pglite.close()),
     ]);
     process.exit(0);

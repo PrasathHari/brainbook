@@ -266,7 +266,6 @@ export function NoteCard({
   const ownerDisplay =
     note.owner?.displayName || note.owner?.email || 'Another user';
 
-  const isClassifying = note.aiStatus === 'pending';
   const isOfflinePending = hasPendingSync || note.id.startsWith('offline-');
   const assignedLabelIds = new Set((note.labels || []).map((l) => l.id));
 
@@ -447,16 +446,14 @@ export function NoteCard({
                   <CloudOff className="w-3.5 h-3.5" />
                 </span>
               )}
-              {isClassifying ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
-              ) : note.category ? (
+              {note.category && (
                 <span
                   className="text-sm leading-none"
                   title={note.category.name}
                 >
                   {note.category.emoji}
                 </span>
-              ) : null}
+              )}
 
               {onToggleCollapse && (
                 <button
@@ -535,12 +532,7 @@ export function NoteCard({
                   )}
 
                   {/* Category / Description Chip */}
-                  {isClassifying ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 animate-pulse truncate">
-                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                      <span>Classifying...</span>
-                    </span>
-                  ) : note.category ? (
+                  {note.category ? (
                     isOwner ? (
                       <button
                         onClick={() => setShowCategoryMenu(!showCategoryMenu)}

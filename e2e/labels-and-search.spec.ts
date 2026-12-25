@@ -16,9 +16,7 @@ test.describe('Labels / Tags, Category Filter & Full-Text Search', () => {
     const c2 = await captureNote(page, breadNote);
     const c3 = await captureNote(page, songNote);
 
-    await expect(c3.getByText('Classifying...')).toBeHidden({ timeout: 25_000 });
-
-    // Override categories cleanly for deterministic category filter verification
+    // Assign categories cleanly for deterministic category filter verification
     await c1
       .locator('button[title="Click to change category"], button:has-text("Tag category")')
       .first()

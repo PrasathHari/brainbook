@@ -38,8 +38,6 @@ export const notes = pgTable('notes', {
   isCompleted: boolean('is_completed').default(false).notNull(),
   isArchived: boolean('is_archived').default(false).notNull(),
   dueDate: timestamp('due_date', { withTimezone: true }),
-  aiStatus: text('ai_status').notNull().default('pending'), // 'pending' | 'done' | 'failed'
-  suggestedCategory: text('suggested_category'), // AI suggestion name (if new)
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

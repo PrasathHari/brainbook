@@ -17,8 +17,6 @@ import {
 } from '@/db/schema';
 import { eq, and, asc, desc, inArray, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { after } from 'next/server';
-import { processNoteCategorisation } from '@/lib/categorise';
 import { isHtmlContent, sanitizeRichHtml, stripHtml } from '@/lib/rich-text';
 
 async function getAuthenticatedUser() {
@@ -270,7 +268,7 @@ async function attachLabelsToNotes(
   });
 }
 
-/** Create a new note and trigger async categorisation */
+/** Create a new note */
 export async function createNote(content: string): Promise<{ noteId: string }> {
   const user = await getAuthenticatedUser();
   const trimmed = content.trim();
@@ -293,14 +291,8 @@ export async function createNote(content: string): Promise<{ noteId: string }> {
       userId: user.id,
       content: trimmed,
       sortOrder: nextSortOrder,
-      aiStatus: 'pending',
     })
     .returning();
-
-  // Fire-and-forget categorisation after response
-  after(async () => {
-    await processNoteCategorisation(newNote.id, trimmed, user.id);
-  });
 
   revalidatePath('/');
   return { noteId: newNote.id };
@@ -318,7 +310,7 @@ export async function deleteNote(noteId: string): Promise<void> {
   revalidatePath('/archive');
 }
 
-/** Edit a note's content. Re-triggers categorisation if plain-text content changed. */
+/** Edit a note's content */
 export async function updateNote(noteId: string, content: string): Promise<void> {
   const user = await getAuthenticatedUser();
   const rawTrimmed = content.trim();
@@ -341,22 +333,13 @@ export async function updateNote(noteId: string, content: string): Promise<void>
     throw new Error('Forbidden: edit access required');
   }
 
-  const contentChanged = stripHtml(existingNote.content).trim() !== plainNext;
-
   await db
     .update(notes)
     .set({
       content: nextContent,
-      aiStatus: contentChanged ? 'pending' : existingNote.aiStatus,
       updatedAt: new Date(),
     })
     .where(eq(notes.id, noteId));
-
-  if (contentChanged) {
-    after(async () => {
-      await processNoteCategorisation(noteId, plainNext, existingNote.userId);
-    });
-  }
 
   revalidatePath('/');
   revalidatePath('/archive');
@@ -387,7 +370,7 @@ export async function togglePin(noteId: string): Promise<void> {
   revalidatePath('/');
 }
 
-/** Manually assign a category (override AI) */
+/** Manually assign a category */
 export async function assignCategory(noteId: string, categoryId: string): Promise<void> {
   const user = await getAuthenticatedUser();
 
@@ -395,95 +378,6 @@ export async function assignCategory(noteId: string, categoryId: string): Promis
     .update(notes)
     .set({
       categoryId,
-      suggestedCategory: null,
-      aiStatus: 'done',
-      updatedAt: new Date(),
-    })
-    .where(and(eq(notes.id, noteId), eq(notes.userId, user.id)));
-
-  revalidatePath('/');
-  revalidatePath('/archive');
-}
-
-/** Accept AI-suggested new category: creates category + assigns note */
-export async function acceptSuggestedCategory(noteId: string): Promise<void> {
-  const user = await getAuthenticatedUser();
-
-  const [note] = await db
-    .select()
-    .from(notes)
-    .where(and(eq(notes.id, noteId), eq(notes.userId, user.id)))
-    .limit(1);
-
-  if (!note || !note.suggestedCategory) {
-    return;
-  }
-
-  const parts = note.suggestedCategory.trim().split(' ');
-  let emoji = '🏷️';
-  let name = note.suggestedCategory.trim();
-
-  if (parts.length > 1) {
-    emoji = parts[0];
-    name = parts.slice(1).join(' ');
-  }
-
-  const cleanName = name.toLowerCase().trim();
-
-  let targetCategoryId: string;
-
-  const [existingCat] = await db
-    .select()
-    .from(categories)
-    .where(and(eq(categories.userId, user.id), eq(categories.name, cleanName)))
-    .limit(1);
-
-  if (existingCat) {
-    targetCategoryId = existingCat.id;
-  } else {
-    const [createdCat] = await db
-      .insert(categories)
-      .values({
-        userId: user.id,
-        name: cleanName,
-        emoji,
-        isDefault: false,
-        sortOrder: 50,
-      })
-      .returning();
-    targetCategoryId = createdCat.id;
-  }
-
-  await db
-    .update(notes)
-    .set({
-      categoryId: targetCategoryId,
-      suggestedCategory: null,
-      aiStatus: 'done',
-      updatedAt: new Date(),
-    })
-    .where(eq(notes.id, noteId));
-
-  revalidatePath('/');
-  revalidatePath('/archive');
-}
-
-/** Dismiss AI-suggested category: fallback to misc */
-export async function dismissSuggestedCategory(noteId: string): Promise<void> {
-  const user = await getAuthenticatedUser();
-
-  const [miscCat] = await db
-    .select()
-    .from(categories)
-    .where(and(eq(categories.userId, user.id), eq(categories.name, 'misc')))
-    .limit(1);
-
-  await db
-    .update(notes)
-    .set({
-      categoryId: miscCat?.id ?? null,
-      suggestedCategory: null,
-      aiStatus: 'done',
       updatedAt: new Date(),
     })
     .where(and(eq(notes.id, noteId), eq(notes.userId, user.id)));

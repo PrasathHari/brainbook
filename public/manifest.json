@@ -1,7 +1,7 @@
 {
   "name": "BrainBook",
   "short_name": "BrainBook",
-  "description": "Zero-friction note capture app with AI auto-categorisation",
+  "description": "Zero-friction note capture app with offline support and sharing",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
