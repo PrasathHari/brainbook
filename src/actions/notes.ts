@@ -271,9 +271,12 @@ async function attachLabelsToNotes(
 /** Create a new note */
 export async function createNote(content: string): Promise<{ noteId: string }> {
   const user = await getAuthenticatedUser();
-  const trimmed = content.trim();
+  const rawTrimmed = content.trim();
+  const nextContent = isHtmlContent(rawTrimmed)
+    ? sanitizeRichHtml(rawTrimmed)
+    : rawTrimmed;
 
-  if (!trimmed) {
+  if (!stripHtml(nextContent).trim()) {
     throw new Error('Note content cannot be empty');
   }
 
@@ -289,7 +292,7 @@ export async function createNote(content: string): Promise<{ noteId: string }> {
     .insert(notes)
     .values({
       userId: user.id,
-      content: trimmed,
+      content: nextContent,
       sortOrder: nextSortOrder,
     })
     .returning();

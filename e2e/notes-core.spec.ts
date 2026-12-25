@@ -170,4 +170,48 @@ test.describe('Core Notes: Capture, Categories, WYSIWYG Edit, Pin, Due Date', ()
     // Cleanup
     await deleteNoteIfPresent(page, baseTitle);
   });
+
+  test('supports on-demand WYSIWYG editor when creating a new item', async ({
+    page,
+  }) => {
+    const uid = Date.now();
+    const draftTitle = `Rich capture ${uid}`;
+
+    await page.goto('/');
+
+    const quickInput = page.getByPlaceholder("What's on your mind? (Hit Enter to save)");
+    await quickInput.fill(draftTitle);
+    await page.getByTestId('toggle-rich-capture').click();
+
+    const richContainer = page.getByTestId('rich-capture-container');
+    await expect(richContainer).toBeVisible();
+
+    const richTextbox = richContainer.getByRole('textbox', {
+      name: 'New note content',
+    });
+    await expect(richTextbox).toContainText(draftTitle);
+
+    // Add a checklist item inside the new note before saving
+    await richTextbox.press('Enter');
+    await richContainer.getByRole('button', { name: 'Checklist' }).click();
+    await richTextbox.pressSequentially('First rich task');
+    await richContainer.getByRole('button', { name: 'Save note' }).click();
+
+    // Returns to fast capture input and renders persisted rich note
+    await expect(quickInput).toBeVisible();
+    const createdCard = getNoteCard(page, draftTitle);
+    await expect(createdCard).toBeVisible();
+    await expect(createdCard).toHaveAttribute('data-note-id', /^(?!temp-)/);
+    await expect(createdCard.locator('ul[data-type="taskList"] li')).toHaveCount(1);
+    await expect(createdCard).toContainText('First rich task');
+
+    // Verify persistence across reload
+    await page.reload();
+    const reloadedCard = getNoteCard(page, draftTitle);
+    await expect(reloadedCard.locator('ul[data-type="taskList"] li')).toHaveCount(1);
+    await expect(reloadedCard).toContainText('First rich task');
+
+    // Cleanup
+    await deleteNoteIfPresent(page, draftTitle);
+  });
 });

@@ -32,6 +32,9 @@ interface RichTextEditorProps {
   initialContent: string;
   isSaving: boolean;
   isOnline?: boolean;
+  placeholder?: string;
+  ariaLabel?: string;
+  saveLabel?: string;
   onSave: (htmlContent: string) => Promise<void>;
   onCancel: () => void;
 }
@@ -40,6 +43,9 @@ export function RichTextEditor({
   initialContent,
   isSaving,
   isOnline = true,
+  placeholder = 'Write your note...',
+  ariaLabel = 'Edit note content',
+  saveLabel = 'Save',
   onSave,
   onCancel,
 }: RichTextEditorProps) {
@@ -77,7 +83,7 @@ export function RichTextEditor({
         nested: true,
       }),
       Placeholder.configure({
-        placeholder: 'Write your note...',
+        placeholder,
       }),
     ],
     content: toEditorHtml(initialContent),
@@ -86,7 +92,7 @@ export function RichTextEditor({
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': 'Edit note content',
+        'aria-label': ariaLabel,
         class:
           'brainbook-prose min-h-[72px] max-h-72 overflow-y-auto px-3 py-2.5 text-sm sm:text-base text-slate-900 dark:text-slate-100 focus:outline-none',
       },
@@ -436,7 +442,7 @@ export function RichTextEditor({
             ) : (
               <Check className="w-3 h-3" />
             )}
-            <span>Save</span>
+            <span>{saveLabel}</span>
           </button>
         </div>
       </div>
