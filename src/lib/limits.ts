@@ -1,0 +1,8 @@
+export const MAX_ACTIVE_ITEMS = 50;
+export const MAX_ARCHIVED_ITEMS = 50;
+export const ARCHIVE_WARNING_THRESHOLD = 45;
+
+export const LIMIT_ERRORS = {
+  ACTIVE_FULL: 'LIMIT_ACTIVE_REACHED',
+  ARCHIVE_FULL: 'LIMIT_ARCHIVE_REACHED',
+} as const;

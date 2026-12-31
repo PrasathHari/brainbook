@@ -30,14 +30,16 @@ test.describe('Core Notes: Capture, Categories, WYSIWYG Edit, Pin, Due Date', ()
       reloadedCard1.locator('button[title="Click to change category"]')
     ).toContainText(/todo/i);
 
-    // 3. Due Date on TODO note
+    // 3. Due Date on TODO note -> moves into collapsed Due/Overdue container
     const dueBtn = reloadedCard1.getByTitle('Set due date');
     await expect(dueBtn).toBeVisible();
     await dueBtn.click();
     await reloadedCard1.getByRole('button', { name: 'Today' }).click();
-    await expect(reloadedCard1.getByText('Due Today')).toBeVisible();
+    await expect(page.getByTestId('overdue-banner')).toContainText(/1 item due or overdue/i);
 
     await page.reload();
+    await expect(page.getByTestId('overdue-banner')).toHaveAttribute('aria-expanded', 'false');
+    await page.getByTestId('overdue-banner').click();
     const cardAfterDue = getNoteCard(page, initialText);
     await expect(cardAfterDue.getByText('Due Today')).toBeVisible();
 
@@ -69,6 +71,7 @@ test.describe('Core Notes: Capture, Categories, WYSIWYG Edit, Pin, Due Date', ()
     await expect(editedCard.locator('strong')).toContainText(editedText);
 
     await page.reload();
+    await page.getByTestId('overdue-banner').click();
     const editedCardReloaded = getNoteCard(page, editedText);
     await expect(editedCardReloaded).toBeVisible();
     await expect(editedCardReloaded.locator('strong')).toContainText(editedText);
@@ -85,6 +88,7 @@ test.describe('Core Notes: Capture, Categories, WYSIWYG Edit, Pin, Due Date', ()
       cardToPin.getByTitle('Pin to top').click({ force: true }),
     ]);
     await page.reload();
+    await page.getByTestId('overdue-banner').click();
 
     const cards = page.locator('div[data-note-id]');
     await expect(cards.first()).toContainText(editedText);

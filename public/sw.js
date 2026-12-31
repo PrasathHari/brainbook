@@ -64,9 +64,13 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/manifest.json'
   ) {
+    const isLocalHost =
+      self.location.hostname === 'localhost' ||
+      self.location.hostname === '127.0.0.1';
     const isDevMutableChunk =
       url.pathname.startsWith('/_next/static/') &&
-      (url.pathname.includes('turbopack') ||
+      (isLocalHost ||
+        url.pathname.includes('turbopack') ||
         url.pathname.includes('node_modules_') ||
         url.pathname.includes('src_') ||
         url.pathname.includes('[') ||

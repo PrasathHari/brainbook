@@ -71,6 +71,7 @@ export default async function HomePage() {
           categories={categories}
           initialLabels={userLabels}
           offlineFallback={offlineFallback}
+          initialArchivedCount={archivedCount}
         />
       </main>
     </div>

@@ -8,9 +8,16 @@ import { stripHtml } from '@/lib/rich-text';
 interface CaptureInputProps {
   onCapture: (content: string) => Promise<void>;
   isOnline?: boolean;
+  disabled?: boolean;
+  disabledMessage?: string;
 }
 
-export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) {
+export function CaptureInput({
+  onCapture,
+  isOnline = true,
+  disabled = false,
+  disabledMessage,
+}: CaptureInputProps) {
   const [content, setContent] = useState('');
   const [pendingCount, setPendingCount] = useState(0);
   const [isRichMode, setIsRichMode] = useState(false);
@@ -34,6 +41,7 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
   }, [content, isRichMode]);
 
   const handleSubmit = async () => {
+    if (disabled) return;
     const rawValue = textareaRef.current?.value ?? content;
     const trimmed = rawValue.trim();
     if (!trimmed) return;
@@ -58,6 +66,7 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
   };
 
   const handleRichSave = async (htmlContent: string) => {
+    if (disabled) return;
     const trimmed = htmlContent.trim();
     if (!stripHtml(trimmed).trim()) return;
 
@@ -76,6 +85,7 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
   };
 
   const handleOpenRichMode = () => {
+    if (disabled) return;
     const draft = textareaRef.current?.value ?? content;
     setRichInitialContent(draft);
     setIsRichMode(true);
@@ -138,9 +148,14 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
         value={content}
         onChange={(e) => setContent(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="What's on your mind? (Hit Enter to save)"
+        disabled={disabled}
+        placeholder={
+          disabled
+            ? disabledMessage || 'Active item limit reached.'
+            : "What's on your mind? (Hit Enter to save)"
+        }
         rows={1}
-        className="w-full resize-none bg-transparent px-2 py-1 text-base sm:text-lg text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none max-h-44"
+        className="w-full resize-none bg-transparent px-2 py-1 text-base sm:text-lg text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none max-h-44 disabled:opacity-60 disabled:cursor-not-allowed"
       />
       <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 px-1">
         <div className="flex items-center gap-2 min-w-0">
@@ -170,10 +185,11 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
           <button
             type="button"
             onClick={handleOpenRichMode}
+            disabled={disabled}
             data-testid="toggle-rich-capture"
             title="Switch to WYSIWYG editor"
             aria-label="Open rich text editor"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Pilcrow className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Format</span>
@@ -181,8 +197,8 @@ export function CaptureInput({ onCapture, isOnline = true }: CaptureInputProps) 
 
           <button
             onClick={() => void handleSubmit()}
-            disabled={!content.trim()}
-            className={`flex items-center justify-center w-8 h-8 rounded-full transition-all duration-150 shrink-0 ${content.trim()
+            disabled={disabled || !content.trim()}
+            className={`flex items-center justify-center w-8 h-8 rounded-full transition-all duration-150 shrink-0 ${!disabled && content.trim()
               ? isOnline
                 ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
                 : 'bg-amber-600 text-white hover:bg-amber-700 shadow-sm'

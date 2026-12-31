@@ -13,6 +13,13 @@ import { InstallPrompt } from './InstallPrompt';
 import { EmptyState } from './EmptyState';
 import { CaptureInput } from './CaptureInput';
 import { stripHtml } from '@/lib/rich-text';
+import { getDueDateStatus } from '@/lib/due-date';
+import {
+  ARCHIVE_WARNING_THRESHOLD,
+  LIMIT_ERRORS,
+  MAX_ACTIVE_ITEMS,
+  MAX_ARCHIVED_ITEMS,
+} from '@/lib/limits';
 import {
   type OfflineMutation,
   applyOfflineQueueToNotes,
@@ -24,7 +31,11 @@ import {
   setOfflineQueue,
 } from '@/lib/offline-store';
 import {
+  AlertTriangle,
+  CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   RotateCcw,
   X,
   ChevronsDownUp,
@@ -54,6 +65,7 @@ interface NotesFeedProps {
   categories: Category[];
   initialLabels: Label[];
   offlineFallback?: boolean;
+  initialArchivedCount?: number;
 }
 
 interface ToastState {
@@ -87,9 +99,13 @@ export function NotesFeed({
   categories,
   initialLabels,
   offlineFallback = false,
+  initialArchivedCount = 0,
 }: NotesFeedProps) {
   const [notes, setNotes] = useState<NoteWithCategory[]>(initialNotes);
   const [prevInitialNotes, setPrevInitialNotes] = useState(initialNotes);
+  const [archivedCount, setArchivedCount] = useState(initialArchivedCount);
+  const [prevArchivedCount, setPrevArchivedCount] = useState(initialArchivedCount);
+  const [limitError, setLimitError] = useState<string | null>(null);
   const [availableCategories, setAvailableCategories] = useState<Category[]>(categories);
   const [prevCategories, setPrevCategories] = useState(categories);
   const [labels, setLabels] = useState<Label[]>(initialLabels);
@@ -106,11 +122,12 @@ export function NotesFeed({
   // Collapse state (defaultCollapsed + per-card overrides)
   const [defaultCollapsed, setDefaultCollapsed] = useState(false);
   const [collapseOverrides, setCollapseOverrides] = useState<Set<string>>(new Set());
+  const [isOverdueExpanded, setIsOverdueExpanded] = useState(false);
 
   // Drag-and-drop priority ordering state
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const dragSessionRef = useRef<DragSession | null>(null);
-  const commitReorderRef = useRef<(fromIdx: number, toIdx: number) => void>(() => {});
+  const commitReorderRef = useRef<(fromIdx: number, toIdx: number) => void>(() => { });
   const [dragVisual, setDragVisual] = useState<DragVisualState | null>(null);
 
   // Offline cache & sync queue state
@@ -119,7 +136,7 @@ export function NotesFeed({
   const [pendingQueue, setPendingQueue] = useState<OfflineMutation[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const syncingRef = useRef(false);
-  const flushQueueRef = useRef<() => Promise<void>>(async () => {});
+  const flushQueueRef = useRef<() => Promise<void>>(async () => { });
 
   // Sync state if server re-renders (preserving any pending offline mutations)
   if (initialNotes !== prevInitialNotes) {
@@ -141,6 +158,11 @@ export function NotesFeed({
   if (initialLabels !== prevInitialLabels) {
     setPrevInitialLabels(initialLabels);
     setLabels(initialLabels);
+  }
+
+  if (initialArchivedCount !== prevArchivedCount) {
+    setPrevArchivedCount(initialArchivedCount);
+    setArchivedCount(initialArchivedCount);
   }
 
   if (offlineFallback !== prevOfflineFallback) {
@@ -350,6 +372,18 @@ export function NotesFeed({
 
   // Handle capture (online Server Action with seamless IndexedDB offline fallback)
   const handleCapture = async (content: string) => {
+    const ownedActiveCount = notes.filter(
+      (n) => !n.isArchived && (n.accessRole ?? 'owner') === 'owner'
+    ).length;
+
+    if (ownedActiveCount >= MAX_ACTIVE_ITEMS) {
+      setLimitError(
+        `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Complete, archive, or delete an item before adding a new one.`
+      );
+      throw new Error(LIMIT_ERRORS.ACTIVE_FULL);
+    }
+
+    setLimitError(null);
     const minOrder = notes.reduce(
       (min, n) => (n.sortOrder < min ? n.sortOrder : min),
       0
@@ -429,6 +463,11 @@ export function NotesFeed({
       }
 
       setNotes((prev) => prev.filter((n) => n.id !== tempId));
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ACTIVE_FULL)) {
+        setLimitError(
+          `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Complete, archive, or delete an item before adding a new one.`
+        );
+      }
       throw err;
     }
   };
@@ -525,12 +564,23 @@ export function NotesFeed({
 
   // Strike / Move to Complete -> archives & hides from main view
   const handleToggleComplete = async (noteId: string) => {
+    if (archivedCount >= MAX_ARCHIVED_ITEMS) {
+      setLimitError(
+        `Archive limit reached (${MAX_ARCHIVED_ITEMS}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+      );
+      return;
+    }
+
+    setLimitError(null);
+    const prevNotes = notes;
+    const prevCount = archivedCount;
     setCompletingIds((prev) => new Set(prev).add(noteId));
     const nextNotes = notes.filter((n) => n.id !== noteId);
 
     // Let user briefly see the strikethrough animation before hiding
     setTimeout(() => {
       setNotes(nextNotes);
+      setArchivedCount((c) => c + 1);
       setCompletingIds((prev) => {
         const next = new Set(prev);
         next.delete(noteId);
@@ -543,40 +593,76 @@ export function NotesFeed({
       });
     }, 280);
 
-    await runMutationWithOfflineQueue(
-      noteId,
-      nextNotes,
-      {
-        id: `mut-${Date.now()}`,
-        type: 'toggleComplete',
+    try {
+      await runMutationWithOfflineQueue(
         noteId,
-        createdAt: new Date().toISOString(),
-      },
-      () => toggleComplete(noteId)
-    );
+        nextNotes,
+        {
+          id: `mut-${Date.now()}`,
+          type: 'toggleComplete',
+          noteId,
+          createdAt: new Date().toISOString(),
+        },
+        () => toggleComplete(noteId)
+      );
+    } catch (err) {
+      setNotes(prevNotes);
+      setArchivedCount(prevCount);
+      setCompletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(noteId);
+        return next;
+      });
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ARCHIVE_FULL)) {
+        setLimitError(
+          `Archive limit reached (${MAX_ARCHIVED_ITEMS}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+        );
+      }
+    }
   };
 
   // Manual Archive -> hides from main view
   const handleToggleArchive = async (noteId: string) => {
+    if (archivedCount >= MAX_ARCHIVED_ITEMS) {
+      setLimitError(
+        `Archive limit reached (${MAX_ARCHIVED_ITEMS}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+      );
+      return;
+    }
+
+    setLimitError(null);
+    const prevNotes = notes;
+    const prevCount = archivedCount;
     const nextNotes = notes.filter((n) => n.id !== noteId);
     setNotes(nextNotes);
+    setArchivedCount((c) => c + 1);
     showUndoToast({
       noteId,
       message: 'Moved to Archive',
       actionType: 'archive',
     });
 
-    await runMutationWithOfflineQueue(
-      noteId,
-      nextNotes,
-      {
-        id: `mut-${Date.now()}`,
-        type: 'toggleArchive',
+    try {
+      await runMutationWithOfflineQueue(
         noteId,
-        createdAt: new Date().toISOString(),
-      },
-      () => toggleArchive(noteId)
-    );
+        nextNotes,
+        {
+          id: `mut-${Date.now()}`,
+          type: 'toggleArchive',
+          noteId,
+          createdAt: new Date().toISOString(),
+        },
+        () => toggleArchive(noteId)
+      );
+    } catch (err) {
+      setNotes(prevNotes);
+      setArchivedCount(prevCount);
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ARCHIVE_FULL)) {
+        setLimitError(
+          `Archive limit reached (${MAX_ARCHIVED_ITEMS}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+        );
+      }
+    }
   };
 
   // Undo complete / archive from toast
@@ -586,10 +672,19 @@ export function NotesFeed({
     setToast(null);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
 
-    if (currentToast.actionType === 'complete') {
-      await toggleComplete(currentToast.noteId);
-    } else {
-      await toggleArchive(currentToast.noteId);
+    try {
+      if (currentToast.actionType === 'complete') {
+        await toggleComplete(currentToast.noteId);
+      } else {
+        await toggleArchive(currentToast.noteId);
+      }
+      setArchivedCount((c) => Math.max(0, c - 1));
+    } catch (err) {
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ACTIVE_FULL)) {
+        setLimitError(
+          `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Delete or archive an item to restore this note.`
+        );
+      }
     }
 
     startTransition(() => {
@@ -734,8 +829,8 @@ export function NotesFeed({
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const activeCategoryName = activeCategory
     ? availableCategories
-        .find((c) => c.id === activeCategory)
-        ?.name.toLowerCase()
+      .find((c) => c.id === activeCategory)
+      ?.name.toLowerCase()
     : undefined;
 
   const filteredNotes = activeNotes.filter((note) => {
@@ -773,6 +868,25 @@ export function NotesFeed({
     return true;
   });
 
+  // Partition filteredNotes: items due today or overdue move into a single collapsed container at the top
+  const dueOrOverdueNotes = filteredNotes
+    .filter((note) => {
+      if (note.isCompleted || note.isArchived || !note.dueDate) return false;
+      return Boolean(getDueDateStatus(note.dueDate)?.isBreaching);
+    })
+    .sort((a, b) => {
+      const aTime = a.dueDate ? new Date(a.dueDate).getTime() : 0;
+      const bTime = b.dueDate ? new Date(b.dueDate).getTime() : 0;
+      return aTime - bTime;
+    });
+
+  const dueOrOverdueIdSet = new Set(dueOrOverdueNotes.map((n) => n.id));
+  const regularNotes = filteredNotes.filter((n) => !dueOrOverdueIdSet.has(n.id));
+  const overdueCount = dueOrOverdueNotes.filter(
+    (n) => getDueDateStatus(n.dueDate)?.isOverdue
+  ).length;
+  const dueTodayCount = dueOrOverdueNotes.length - overdueCount;
+
   // Collapse helpers
   const isCardCollapsed = (noteId: string) =>
     defaultCollapsed
@@ -800,28 +914,28 @@ export function NotesFeed({
     setCollapseOverrides(new Set());
   };
 
-  // Reorder filteredNotes[fromIdx -> toIdx] and persist priority order in full list
+  // Reorder regularNotes[fromIdx -> toIdx] and persist priority order in full list
   const commitFilteredReorder = async (fromIdx: number, toIdx: number) => {
     if (fromIdx === toIdx) return;
     if (
       fromIdx < 0 ||
       toIdx < 0 ||
-      fromIdx >= filteredNotes.length ||
-      toIdx >= filteredNotes.length
+      fromIdx >= regularNotes.length ||
+      toIdx >= regularNotes.length
     ) {
       return;
     }
 
-    const reorderedFiltered = [...filteredNotes];
-    const [moved] = reorderedFiltered.splice(fromIdx, 1);
-    reorderedFiltered.splice(toIdx, 0, moved);
+    const reorderedRegular = [...regularNotes];
+    const [moved] = reorderedRegular.splice(fromIdx, 1);
+    reorderedRegular.splice(toIdx, 0, moved);
 
-    const visibleIdSet = new Set(filteredNotes.map((n) => n.id));
+    const visibleIdSet = new Set(regularNotes.map((n) => n.id));
     let nextVisiblePtr = 0;
 
     const reorderedFull = notes.map((n) => {
       if (visibleIdSet.has(n.id)) {
-        return reorderedFiltered[nextVisiblePtr++];
+        return reorderedRegular[nextVisiblePtr++];
       }
       return n;
     });
@@ -865,12 +979,12 @@ export function NotesFeed({
 
   // Keyboard Up/Down reordering on drag handle
   const handleMovePriority = (noteId: string, direction: 'up' | 'down') => {
-    const idx = filteredNotes.findIndex((n) => n.id === noteId);
+    const idx = regularNotes.findIndex((n) => n.id === noteId);
     if (idx === -1) return;
     const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (targetIdx < 0 || targetIdx >= filteredNotes.length) return;
+    if (targetIdx < 0 || targetIdx >= regularNotes.length) return;
     // Keep pinned notes with pinned notes and unpinned with unpinned
-    if (filteredNotes[idx].isPinned !== filteredNotes[targetIdx].isPinned) return;
+    if (regularNotes[idx].isPinned !== regularNotes[targetIdx].isPinned) return;
     void commitFilteredReorder(idx, targetIdx);
   };
 
@@ -878,23 +992,23 @@ export function NotesFeed({
   const handleDragStart = (e: React.PointerEvent, noteId: string) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-    const startIndex = filteredNotes.findIndex((n) => n.id === noteId);
-    if (startIndex === -1 || filteredNotes.length < 2) return;
+    const startIndex = regularNotes.findIndex((n) => n.id === noteId);
+    if (startIndex === -1 || regularNotes.length < 2) return;
 
-    const rects = filteredNotes.map((n) => {
+    const rects = regularNotes.map((n) => {
       const el = cardRefs.current[n.id];
       return el ? el.getBoundingClientRect() : new DOMRect(0, 0, 0, 64);
     });
 
-    const targetPinned = filteredNotes[startIndex].isPinned;
+    const targetPinned = regularNotes[startIndex].isPinned;
     let groupStart = startIndex;
-    while (groupStart > 0 && filteredNotes[groupStart - 1].isPinned === targetPinned) {
+    while (groupStart > 0 && regularNotes[groupStart - 1].isPinned === targetPinned) {
       groupStart--;
     }
     let groupEnd = startIndex;
     while (
-      groupEnd < filteredNotes.length - 1 &&
-      filteredNotes[groupEnd + 1].isPinned === targetPinned
+      groupEnd < regularNotes.length - 1 &&
+      regularNotes[groupEnd + 1].isPinned === targetPinned
     ) {
       groupEnd++;
     }
@@ -998,11 +1112,10 @@ export function NotesFeed({
       {(!isOnline || isSyncing || pendingQueue.length > 0) && (
         <div
           role="status"
-          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium border shadow-2xs ${
-            !isOnline
+          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium border shadow-2xs ${!isOnline
               ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/60'
               : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-200 border-blue-200 dark:border-blue-800/60'
-          }`}
+            }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             {!isOnline ? (
@@ -1014,11 +1127,9 @@ export function NotesFeed({
               {!isOnline
                 ? "You're offline — changes are saved locally and will sync automatically."
                 : isSyncing
-                ? `Back online — syncing ${pendingQueue.length} ${
-                    pendingQueue.length === 1 ? 'change' : 'changes'
+                  ? `Back online — syncing ${pendingQueue.length} ${pendingQueue.length === 1 ? 'change' : 'changes'
                   }...`
-                : `${pendingQueue.length} offline ${
-                    pendingQueue.length === 1 ? 'change' : 'changes'
+                  : `${pendingQueue.length} offline ${pendingQueue.length === 1 ? 'change' : 'changes'
                   } pending sync`}
             </span>
           </div>
@@ -1042,9 +1153,79 @@ export function NotesFeed({
         </div>
       )}
 
+      {/* Archive Warning Banner (shown at 45–50 archived items) */}
+      {archivedCount >= ARCHIVE_WARNING_THRESHOLD && (
+        <div
+          role="alert"
+          data-testid="archive-limit-warning"
+          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium border shadow-2xs ${archivedCount >= MAX_ARCHIVED_ITEMS
+              ? 'bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800/60'
+              : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/60'
+            }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {archivedCount >= MAX_ARCHIVED_ITEMS
+                ? `Archive limit reached (${archivedCount}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+                : `You can only archive ${MAX_ARCHIVED_ITEMS - archivedCount} more ${MAX_ARCHIVED_ITEMS - archivedCount === 1 ? 'item' : 'items'
+                } (${archivedCount}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`}
+            </span>
+          </div>
+          <Link
+            href="/archive"
+            className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-current/20 hover:bg-white dark:hover:bg-slate-900 transition-colors shrink-0"
+          >
+            Manage archive
+          </Link>
+        </div>
+      )}
+
+      {/* Active Item Limit Banner */}
+      {activeNotes.filter((n) => (n.accessRole ?? 'owner') === 'owner').length >=
+        MAX_ACTIVE_ITEMS && (
+          <div
+            role="alert"
+            data-testid="active-limit-warning"
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium border bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/60 shadow-2xs"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              Active item limit reached ({MAX_ACTIVE_ITEMS}/{MAX_ACTIVE_ITEMS}). Complete, archive, or delete an item to add a new one.
+            </span>
+          </div>
+        )}
+
+      {/* Inline Limit Error Notice */}
+      {limitError && (
+        <div
+          role="alert"
+          data-testid="limit-error-banner"
+          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium border bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-200 border-red-200 dark:border-red-800/60"
+        >
+          <span>{limitError}</span>
+          <button
+            type="button"
+            onClick={() => setLimitError(null)}
+            aria-label="Dismiss limit warning"
+            className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* 1. Quick Capture Input */}
       <section>
-        <CaptureInput onCapture={handleCapture} isOnline={isOnline} />
+        <CaptureInput
+          onCapture={handleCapture}
+          isOnline={isOnline}
+          disabled={
+            activeNotes.filter((n) => (n.accessRole ?? 'owner') === 'owner')
+              .length >= MAX_ACTIVE_ITEMS
+          }
+          disabledMessage={`Maximum of ${MAX_ACTIVE_ITEMS} active items reached.`}
+        />
       </section>
 
       {/* 2. Search Bar */}
@@ -1117,73 +1298,154 @@ export function NotesFeed({
             }
           />
         ) : (
-          filteredNotes.map((note, idx) => {
-            let transform = 'none';
-            let transition = 'transform 150ms cubic-bezier(0.2, 0, 0, 1)';
-            let zIndex: number | undefined;
-
-            if (dragVisual) {
-              if (idx === dragVisual.startIndex) {
-                transform = `translateY(${dragVisual.deltaY}px)`;
-                transition = 'none';
-                zIndex = 40;
-              } else if (
-                dragVisual.startIndex < dragVisual.currentIndex &&
-                idx > dragVisual.startIndex &&
-                idx <= dragVisual.currentIndex
-              ) {
-                transform = `translateY(-${dragVisual.draggedHeight}px)`;
-              } else if (
-                dragVisual.startIndex > dragVisual.currentIndex &&
-                idx >= dragVisual.currentIndex &&
-                idx < dragVisual.startIndex
-              ) {
-                transform = `translateY(${dragVisual.draggedHeight}px)`;
-              }
-            }
-
-            return (
+          <>
+            {/* Single Collapsed Container for Due Today & Overdue Items */}
+            {dueOrOverdueNotes.length > 0 && (
               <div
-                key={note.id}
-                ref={(el) => {
-                  cardRefs.current[note.id] = el;
-                }}
-                style={{
-                  transform,
-                  transition: dragVisual ? transition : undefined,
-                  zIndex,
-                  position: zIndex ? 'relative' : undefined,
-                }}
+                data-testid="overdue-container"
+                className={`rounded-2xl border transition-colors ${overdueCount > 0
+                    ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/20'
+                    : 'border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20'
+                  }`}
               >
-                <NoteCard
-                  note={note}
-                  allCategories={availableCategories}
-                  allLabels={labels}
-                  onDelete={handleDelete}
-                  onPin={handlePin}
-                  onAssignCategory={handleAssignCategory}
-                  onUpdateContent={handleUpdateContent}
-                  onToggleLabel={handleToggleLabel}
-                  onCreateLabelForNote={handleCreateLabelForNote}
-                  onToggleComplete={handleToggleComplete}
-                  onToggleArchive={handleToggleArchive}
-                  onUpdateDueDate={handleUpdateDueDate}
-                  isCompleting={completingIds.has(note.id)}
-                  isCollapsed={isCardCollapsed(note.id)}
-                  onToggleCollapse={handleToggleCollapse}
-                  isDraggable={filteredNotes.length > 1}
-                  isDragging={dragVisual?.noteId === note.id}
-                  isOnline={isOnline}
-                  hasPendingSync={pendingQueue.some((m) =>
-                    m.type === 'createNote' ? m.tempId === note.id : m.noteId === note.id
-                  )}
-                  onSharesChange={handleSharesChange}
-                  onDragHandlePointerDown={handleDragStart}
-                  onMovePriority={handleMovePriority}
-                />
+                <button
+                  type="button"
+                  data-testid="overdue-banner"
+                  aria-expanded={isOverdueExpanded}
+                  onClick={() => setIsOverdueExpanded((open) => !open)}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${isOverdueExpanded ? 'rounded-t-2xl' : 'rounded-2xl'} ${overdueCount > 0
+                      ? 'text-red-800 dark:text-red-200 hover:bg-red-100/60 dark:hover:bg-red-950/40'
+                      : 'text-amber-800 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/40'
+                    }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <CalendarClock className="w-4 h-4 shrink-0" />
+                    <span className="font-semibold">
+                      {dueOrOverdueNotes.length}{' '}
+                      {dueOrOverdueNotes.length === 1 ? 'item' : 'items'} due or overdue
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/70 dark:bg-slate-900/60">
+                      {overdueCount > 0 && dueTodayCount > 0
+                        ? `${overdueCount} overdue · ${dueTodayCount} due today`
+                        : overdueCount > 0
+                          ? `${overdueCount} overdue`
+                          : `${dueTodayCount} due today`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0 text-[11px]">
+                    <span>{isOverdueExpanded ? 'Hide' : 'Show'}</span>
+                    {isOverdueExpanded ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </div>
+                </button>
+
+                {isOverdueExpanded && (
+                  <div className="p-2.5 pt-0 space-y-2.5 border-t border-black/5 dark:border-white/5">
+                    {dueOrOverdueNotes.map((note) => (
+                      <div key={note.id} className="pt-2.5 first:pt-2.5">
+                        <NoteCard
+                          note={note}
+                          allCategories={availableCategories}
+                          allLabels={labels}
+                          onDelete={handleDelete}
+                          onPin={handlePin}
+                          onAssignCategory={handleAssignCategory}
+                          onUpdateContent={handleUpdateContent}
+                          onToggleLabel={handleToggleLabel}
+                          onCreateLabelForNote={handleCreateLabelForNote}
+                          onToggleComplete={handleToggleComplete}
+                          onToggleArchive={handleToggleArchive}
+                          onUpdateDueDate={handleUpdateDueDate}
+                          isCompleting={completingIds.has(note.id)}
+                          isCollapsed={isCardCollapsed(note.id)}
+                          onToggleCollapse={handleToggleCollapse}
+                          isDraggable={false}
+                          isOnline={isOnline}
+                          hasPendingSync={pendingQueue.some((m) =>
+                            m.type === 'createNote'
+                              ? m.tempId === note.id
+                              : m.noteId === note.id
+                          )}
+                          onSharesChange={handleSharesChange}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            );
-          })
+            )}
+
+            {regularNotes.map((note, idx) => {
+              let transform = 'none';
+              let transition = 'transform 150ms cubic-bezier(0.2, 0, 0, 1)';
+              let zIndex: number | undefined;
+
+              if (dragVisual) {
+                if (idx === dragVisual.startIndex) {
+                  transform = `translateY(${dragVisual.deltaY}px)`;
+                  transition = 'none';
+                  zIndex = 40;
+                } else if (
+                  dragVisual.startIndex < dragVisual.currentIndex &&
+                  idx > dragVisual.startIndex &&
+                  idx <= dragVisual.currentIndex
+                ) {
+                  transform = `translateY(-${dragVisual.draggedHeight}px)`;
+                } else if (
+                  dragVisual.startIndex > dragVisual.currentIndex &&
+                  idx >= dragVisual.currentIndex &&
+                  idx < dragVisual.startIndex
+                ) {
+                  transform = `translateY(${dragVisual.draggedHeight}px)`;
+                }
+              }
+
+              return (
+                <div
+                  key={note.id}
+                  ref={(el) => {
+                    cardRefs.current[note.id] = el;
+                  }}
+                  style={{
+                    transform: dragVisual && transform !== 'none' ? transform : undefined,
+                    transition: dragVisual ? transition : undefined,
+                    zIndex,
+                    position: zIndex ? 'relative' : undefined,
+                  }}
+                >
+                  <NoteCard
+                    note={note}
+                    allCategories={availableCategories}
+                    allLabels={labels}
+                    onDelete={handleDelete}
+                    onPin={handlePin}
+                    onAssignCategory={handleAssignCategory}
+                    onUpdateContent={handleUpdateContent}
+                    onToggleLabel={handleToggleLabel}
+                    onCreateLabelForNote={handleCreateLabelForNote}
+                    onToggleComplete={handleToggleComplete}
+                    onToggleArchive={handleToggleArchive}
+                    onUpdateDueDate={handleUpdateDueDate}
+                    isCompleting={completingIds.has(note.id)}
+                    isCollapsed={isCardCollapsed(note.id)}
+                    onToggleCollapse={handleToggleCollapse}
+                    isDraggable={regularNotes.length > 1}
+                    isDragging={dragVisual?.noteId === note.id}
+                    isOnline={isOnline}
+                    hasPendingSync={pendingQueue.some((m) =>
+                      m.type === 'createNote' ? m.tempId === note.id : m.noteId === note.id
+                    )}
+                    onSharesChange={handleSharesChange}
+                    onDragHandlePointerDown={handleDragStart}
+                    onMovePriority={handleMovePriority}
+                  />
+                </div>
+              );
+            })}
+          </>
         )}
       </section>
 

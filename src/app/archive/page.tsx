@@ -2,7 +2,11 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthenticatedUser } from '@/lib/supabase/offline-auth';
-import { getArchivedNotes, type NoteWithCategory } from '@/actions/notes';
+import {
+  getArchivedNotes,
+  getActiveCount,
+  type NoteWithCategory,
+} from '@/actions/notes';
 import { getCategories } from '@/actions/categories';
 import { getLabels } from '@/actions/labels';
 import { type Category, type Label } from '@/db/schema';
@@ -28,13 +32,15 @@ export default async function ArchivePage() {
   let archivedNotes: NoteWithCategory[] = [];
   let categories: Category[] = [];
   let userLabels: Label[] = [];
+  let activeCount = 0;
 
   if (!offlineSession) {
     try {
-      [archivedNotes, categories, userLabels] = await Promise.all([
+      [archivedNotes, categories, userLabels, activeCount] = await Promise.all([
         getArchivedNotes(),
         getCategories(),
         getLabels(),
+        getActiveCount(),
       ]);
     } catch (err) {
       console.error('Error fetching archived notes:', err);
@@ -59,6 +65,7 @@ export default async function ArchivePage() {
           initialNotes={archivedNotes}
           categories={categories}
           initialLabels={userLabels}
+          initialActiveCount={activeCount}
         />
       </main>
     </div>

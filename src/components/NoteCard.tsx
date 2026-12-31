@@ -27,6 +27,7 @@ import {
 import { type NoteWithCategory, type NoteShareInfo } from '@/actions/notes';
 import { type Category, type Label, LABEL_COLORS } from '@/db/schema';
 import { stripHtml } from '@/lib/rich-text';
+import { getDueDateStatus } from '@/lib/due-date';
 import { RichTextEditor } from './RichTextEditor';
 import { RichTextContent } from './RichTextContent';
 import { ShareModal } from './ShareModal';
@@ -83,42 +84,8 @@ function formatArchiveDate(dateInput: Date | string): string {
   });
 }
 
-function formatDueDate(dateInput: Date | string | null | undefined): {
-  label: string;
-  isOverdue: boolean;
-  isToday: boolean;
-} | null {
-  if (!dateInput) return null;
-  const target =
-    typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)
-      ? new Date(`${dateInput}T12:00:00`)
-      : new Date(dateInput);
-  const now = new Date();
-
-  // Reset hours for day comparison
-  const targetDateOnly = new Date(target.getFullYear(), target.getMonth(), target.getDate());
-  const nowDateOnly = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  const diffTime = targetDateOnly.getTime() - nowDateOnly.getTime();
-  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-
-  if (diffDays === 0) {
-    return { label: 'Due Today', isOverdue: false, isToday: true };
-  } else if (diffDays === 1) {
-    return { label: 'Due Tomorrow', isOverdue: false, isToday: false };
-  } else if (diffDays < 0) {
-    return {
-      label: `Overdue (${target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`,
-      isOverdue: true,
-      isToday: false,
-    };
-  } else {
-    return {
-      label: `Due ${target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
-      isOverdue: false,
-      isToday: false,
-    };
-  }
+function formatDueDate(dateInput: Date | string | null | undefined) {
+  return getDueDateStatus(dateInput);
 }
 
 export function NoteCard({
@@ -296,18 +263,18 @@ export function NoteCard({
     await onUpdateDueDate(note.id, targetNoon.toISOString());
   };
 
+  const hasOpenPopover = showCategoryMenu || showLabelMenu || showDatePicker;
+
   return (
     <div
-      className={`relative rounded-2xl ${
-        isSwiping || swipeOffset !== 0 ? 'overflow-hidden' : ''
-      }`}
+      className={`relative rounded-2xl ${isSwiping || swipeOffset !== 0 ? 'overflow-hidden' : ''
+        } ${hasOpenPopover ? 'z-50' : ''}`}
       data-note-id={note.id}
     >
       {/* Background Action for Swipe to Delete */}
       <div
-        className={`absolute inset-0 bg-red-600 flex items-center justify-end pr-6 text-white rounded-2xl transition-opacity ${
-          swipeOffset < -2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
-        }`}
+        className={`absolute inset-0 bg-red-600 flex items-center justify-end pr-6 text-white rounded-2xl transition-opacity ${swipeOffset < -2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
       >
         <div className="flex items-center gap-1.5 font-medium text-xs">
           <Trash2 className="w-4 h-4 animate-bounce" />
@@ -322,7 +289,7 @@ export function NoteCard({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         style={{
-          transform: `translateX(${swipeOffset}px)`,
+          transform: swipeOffset !== 0 ? `translateX(${swipeOffset}px)` : undefined,
           transition: isSwiping ? 'none' : 'transform 0.2s ease-out',
         }}
         className={`group relative rounded-2xl transition-all duration-200 border ${isCollapsed && !isEditing ? 'px-3 py-2.5 sm:px-4 sm:py-3' : 'p-4 sm:p-5'
@@ -613,11 +580,10 @@ export function NoteCard({
                     <button
                       type="button"
                       onClick={() => setShowShareModal(true)}
-                      className={`p-1.5 rounded-lg transition-all ${
-                        shares.length > 0
-                          ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-                          : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
+                      className={`p-1.5 rounded-lg transition-all ${shares.length > 0
+                        ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                        : 'text-slate-300 dark:text-slate-600 sm:opacity-0 sm:group-hover:opacity-100 max-sm:opacity-75 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
                       title="Share & manage access"
                       aria-label="Share note"
                     >
@@ -679,8 +645,8 @@ export function NoteCard({
                     onToggleTaskCheckbox={
                       canEdit
                         ? (updatedHtml) => {
-                            void onUpdateContent(note.id, updatedHtml);
-                          }
+                          void onUpdateContent(note.id, updatedHtml);
+                        }
                         : undefined
                     }
                   />
@@ -730,7 +696,7 @@ export function NoteCard({
                               className="fixed inset-0 z-30"
                               onClick={() => setShowDatePicker(false)}
                             />
-                            <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-2 z-40 space-y-1.5 text-xs">
+                            <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-2 z-50 space-y-1.5 text-xs">
                               <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
                                 Due Date
                               </div>
@@ -808,107 +774,107 @@ export function NoteCard({
 
                 {/* Add Tag Button (Owner only) */}
                 {isOwner && (
-                <div className="relative">
-                  <button
-                    onClick={() => setShowLabelMenu(!showLabelMenu)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 transition-colors"
-                    title="Add tag"
-                  >
-                    <Plus className="w-2.5 h-2.5" />
-                    <span>Tag</span>
-                  </button>
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowLabelMenu(!showLabelMenu)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 transition-colors"
+                      title="Add tag"
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                      <span>Tag</span>
+                    </button>
 
-                  {/* Tag Selection Popover */}
-                  {showLabelMenu && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-30"
-                        onClick={() => setShowLabelMenu(false)}
-                      />
-                      <div className="absolute left-0 bottom-full mb-1.5 w-56 max-h-72 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-2 z-40 space-y-2 text-xs">
-                        <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
-                          Assign Tags
-                        </div>
-
-                        <div className="max-h-36 overflow-y-auto space-y-1">
-                          {allLabels.length === 0 ? (
-                            <p className="text-[11px] text-slate-400 px-1 py-1">
-                              No tags created yet.
-                            </p>
-                          ) : (
-                            allLabels.map((lbl) => {
-                              const isAssigned = assignedLabelIds.has(lbl.id);
-                              return (
-                                <button
-                                  key={lbl.id}
-                                  onClick={() => onToggleLabel(note.id, lbl.id)}
-                                  className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-left transition-colors"
-                                >
-                                  <div className="flex items-center gap-1.5">
-                                    <span
-                                      className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: lbl.color }}
-                                    />
-                                    <span className="text-slate-800 dark:text-slate-200">
-                                      #{lbl.name}
-                                    </span>
-                                  </div>
-                                  {isAssigned && (
-                                    <Check className="w-3.5 h-3.5 text-blue-600" />
-                                  )}
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-
-                        {/* Create New Label inline */}
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    {/* Tag Selection Popover */}
+                    {showLabelMenu && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setShowLabelMenu(false)}
+                        />
+                        <div className="absolute left-0 bottom-full mb-1.5 w-56 max-h-72 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-2 z-40 space-y-2 text-xs">
                           <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
-                            New Tag
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={newLabelName}
-                              onChange={(e) => setNewLabelName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleCreateLabel();
-                                }
-                              }}
-                              placeholder="e.g. weekly-shop"
-                              className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none"
-                            />
-                            <button
-                              onClick={handleCreateLabel}
-                              disabled={!newLabelName.trim() || isCreatingLabel}
-                              className="px-2 py-1 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 text-[11px] shrink-0"
-                            >
-                              {isCreatingLabel ? '...' : 'Add'}
-                            </button>
+                            Assign Tags
                           </div>
 
-                          {/* Color Palette Dots */}
-                          <div className="flex items-center gap-1 px-1 pt-1">
-                            {LABEL_COLORS.slice(0, 7).map((color) => (
-                              <button
-                                key={color}
-                                onClick={() => setSelectedColor(color)}
-                                className={`w-3.5 h-3.5 rounded-full transition-transform ${selectedColor === color
-                                  ? 'scale-125 ring-2 ring-offset-1 ring-blue-500'
-                                  : 'opacity-80 hover:opacity-100'
-                                  }`}
-                                style={{ backgroundColor: color }}
+                          <div className="max-h-36 overflow-y-auto space-y-1">
+                            {allLabels.length === 0 ? (
+                              <p className="text-[11px] text-slate-400 px-1 py-1">
+                                No tags created yet.
+                              </p>
+                            ) : (
+                              allLabels.map((lbl) => {
+                                const isAssigned = assignedLabelIds.has(lbl.id);
+                                return (
+                                  <button
+                                    key={lbl.id}
+                                    onClick={() => onToggleLabel(note.id, lbl.id)}
+                                    className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-left transition-colors"
+                                  >
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: lbl.color }}
+                                      />
+                                      <span className="text-slate-800 dark:text-slate-200">
+                                        #{lbl.name}
+                                      </span>
+                                    </div>
+                                    {isAssigned && (
+                                      <Check className="w-3.5 h-3.5 text-blue-600" />
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+
+                          {/* Create New Label inline */}
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                            <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
+                              New Tag
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={newLabelName}
+                                onChange={(e) => setNewLabelName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleCreateLabel();
+                                  }
+                                }}
+                                placeholder="e.g. weekly-shop"
+                                className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none"
                               />
-                            ))}
+                              <button
+                                onClick={handleCreateLabel}
+                                disabled={!newLabelName.trim() || isCreatingLabel}
+                                className="px-2 py-1 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 text-[11px] shrink-0"
+                              >
+                                {isCreatingLabel ? '...' : 'Add'}
+                              </button>
+                            </div>
+
+                            {/* Color Palette Dots */}
+                            <div className="flex items-center gap-1 px-1 pt-1">
+                              {LABEL_COLORS.slice(0, 7).map((color) => (
+                                <button
+                                  key={color}
+                                  onClick={() => setSelectedColor(color)}
+                                  className={`w-3.5 h-3.5 rounded-full transition-transform ${selectedColor === color
+                                    ? 'scale-125 ring-2 ring-offset-1 ring-blue-500'
+                                    : 'opacity-80 hover:opacity-100'
+                                    }`}
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </>
-                  )}
-                </div>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -939,11 +905,10 @@ export function NoteCard({
                 {!isOwner && (
                   <span
                     data-testid="shared-access-badge"
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                      accessRole === 'edit'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                    }`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${accessRole === 'edit'
+                      ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
                     title={`Shared by ${ownerDisplay}`}
                   >
                     {accessRole === 'edit' ? (

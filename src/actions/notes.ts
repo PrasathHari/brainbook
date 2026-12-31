@@ -18,6 +18,23 @@ import {
 import { eq, and, asc, desc, inArray, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { isHtmlContent, sanitizeRichHtml, stripHtml } from '@/lib/rich-text';
+import {
+  LIMIT_ERRORS,
+  MAX_ACTIVE_ITEMS,
+  MAX_ARCHIVED_ITEMS,
+} from '@/lib/limits';
+
+async function countOwnedNotesByArchiveState(
+  userId: string,
+  isArchived: boolean
+): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(notes)
+    .where(and(eq(notes.userId, userId), eq(notes.isArchived, isArchived)));
+
+  return Number(row?.count ?? 0);
+}
 
 async function getAuthenticatedUser() {
   const supabase = await createClient();
@@ -150,23 +167,16 @@ export async function getArchivedNotes(): Promise<NoteWithCategory[]> {
   return attachLabelsToNotes(userNotes, user.id, sharedMap);
 }
 
-/** Count archived notes accessible by the current user */
+/** Count active notes owned by the current user */
+export async function getActiveCount(): Promise<number> {
+  const user = await getAuthenticatedUser();
+  return countOwnedNotesByArchiveState(user.id, false);
+}
+
+/** Count archived notes owned by the current user */
 export async function getArchivedCount(): Promise<number> {
   const user = await getAuthenticatedUser();
-  const sharedMap = await getUserSharedAccessMap(user.id);
-  const sharedIds = Array.from(sharedMap.keys());
-
-  const accessFilter =
-    sharedIds.length > 0
-      ? or(eq(notes.userId, user.id), inArray(notes.id, sharedIds))
-      : eq(notes.userId, user.id);
-
-  const archived = await db
-    .select({ id: notes.id })
-    .from(notes)
-    .where(and(accessFilter, eq(notes.isArchived, true)));
-
-  return archived.length;
+  return countOwnedNotesByArchiveState(user.id, true);
 }
 
 async function attachLabelsToNotes(
@@ -278,6 +288,11 @@ export async function createNote(content: string): Promise<{ noteId: string }> {
 
   if (!stripHtml(nextContent).trim()) {
     throw new Error('Note content cannot be empty');
+  }
+
+  const activeCount = await countOwnedNotesByArchiveState(user.id, false);
+  if (activeCount >= MAX_ACTIVE_ITEMS) {
+    throw new Error(LIMIT_ERRORS.ACTIVE_FULL);
   }
 
   // Place newly created note at the top of the priority list
@@ -405,6 +420,18 @@ export async function toggleComplete(noteId: string): Promise<void> {
 
   const nextCompleted = !existing.isCompleted;
 
+  if (nextCompleted) {
+    const archivedCount = await countOwnedNotesByArchiveState(user.id, true);
+    if (archivedCount >= MAX_ARCHIVED_ITEMS) {
+      throw new Error(LIMIT_ERRORS.ARCHIVE_FULL);
+    }
+  } else {
+    const activeCount = await countOwnedNotesByArchiveState(user.id, false);
+    if (activeCount >= MAX_ACTIVE_ITEMS) {
+      throw new Error(LIMIT_ERRORS.ACTIVE_FULL);
+    }
+  }
+
   await db
     .update(notes)
     .set({
@@ -433,6 +460,18 @@ export async function toggleArchive(noteId: string): Promise<void> {
   }
 
   const nextArchived = !existing.isArchived;
+
+  if (nextArchived) {
+    const archivedCount = await countOwnedNotesByArchiveState(user.id, true);
+    if (archivedCount >= MAX_ARCHIVED_ITEMS) {
+      throw new Error(LIMIT_ERRORS.ARCHIVE_FULL);
+    }
+  } else {
+    const activeCount = await countOwnedNotesByArchiveState(user.id, false);
+    if (activeCount >= MAX_ACTIVE_ITEMS) {
+      throw new Error(LIMIT_ERRORS.ACTIVE_FULL);
+    }
+  }
 
   await db
     .update(notes)

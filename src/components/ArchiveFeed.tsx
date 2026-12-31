@@ -8,7 +8,20 @@ import { type Category, type Label } from '@/db/schema';
 import { NoteCard } from './NoteCard';
 import { SearchBar } from './SearchBar';
 import { stripHtml } from '@/lib/rich-text';
-import { Archive, ArrowLeft, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
+import {
+  ARCHIVE_WARNING_THRESHOLD,
+  LIMIT_ERRORS,
+  MAX_ACTIVE_ITEMS,
+  MAX_ARCHIVED_ITEMS,
+} from '@/lib/limits';
+import {
+  AlertTriangle,
+  Archive,
+  ArrowLeft,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  X,
+} from 'lucide-react';
 import {
   deleteNote,
   togglePin,
@@ -28,17 +41,22 @@ interface ArchiveFeedProps {
   initialNotes: NoteWithCategory[];
   categories: Category[];
   initialLabels: Label[];
+  initialActiveCount?: number;
 }
 
 export function ArchiveFeed({
   initialNotes,
   categories,
   initialLabels,
+  initialActiveCount = 0,
 }: ArchiveFeedProps) {
   const [notes, setNotes] = useState<NoteWithCategory[]>(initialNotes);
   const [prevInitialNotes, setPrevInitialNotes] = useState(initialNotes);
   const [labels, setLabels] = useState<Label[]>(initialLabels);
   const [prevInitialLabels, setPrevInitialLabels] = useState(initialLabels);
+  const [activeCount, setActiveCount] = useState(initialActiveCount);
+  const [prevActiveCount, setPrevActiveCount] = useState(initialActiveCount);
+  const [limitError, setLimitError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [defaultCollapsed, setDefaultCollapsed] = useState(false);
   const [collapseOverrides, setCollapseOverrides] = useState<Set<string>>(new Set());
@@ -53,6 +71,11 @@ export function ArchiveFeed({
   if (initialLabels !== prevInitialLabels) {
     setPrevInitialLabels(initialLabels);
     setLabels(initialLabels);
+  }
+
+  if (initialActiveCount !== prevActiveCount) {
+    setPrevActiveCount(initialActiveCount);
+    setActiveCount(initialActiveCount);
   }
 
   const handleDelete = async (id: string) => {
@@ -84,8 +107,17 @@ export function ArchiveFeed({
     // In archive view, toggling completion restores incomplete notes to active view,
     // or marks an uncompleted archived note as completed.
     const target = notes.find((n) => n.id === noteId);
+    const prevNotes = notes;
     if (target?.isCompleted) {
+      if (activeCount >= MAX_ACTIVE_ITEMS) {
+        setLimitError(
+          `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Delete or archive an active item before restoring.`
+        );
+        return;
+      }
+      setLimitError(null);
       setNotes((prev) => prev.filter((n) => n.id !== noteId));
+      setActiveCount((c) => c + 1);
     } else {
       setNotes((prev) =>
         prev.map((n) =>
@@ -94,16 +126,48 @@ export function ArchiveFeed({
       );
     }
 
-    await toggleComplete(noteId);
+    try {
+      await toggleComplete(noteId);
+    } catch (err) {
+      setNotes(prevNotes);
+      if (target?.isCompleted) {
+        setActiveCount((c) => Math.max(0, c - 1));
+      }
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ACTIVE_FULL)) {
+        setLimitError(
+          `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Delete or archive an active item before restoring.`
+        );
+      }
+    }
     startTransition(() => {
       router.refresh();
     });
   };
 
   const handleToggleArchive = async (noteId: string) => {
+    if (activeCount >= MAX_ACTIVE_ITEMS) {
+      setLimitError(
+        `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Delete or archive an active item before restoring.`
+      );
+      return;
+    }
+
+    setLimitError(null);
+    const prevNotes = notes;
     // Restoring removes it from Archive and sends it back to main view
     setNotes((prev) => prev.filter((n) => n.id !== noteId));
-    await toggleArchive(noteId);
+    setActiveCount((c) => c + 1);
+    try {
+      await toggleArchive(noteId);
+    } catch (err) {
+      setNotes(prevNotes);
+      setActiveCount((c) => Math.max(0, c - 1));
+      if (err instanceof Error && err.message.includes(LIMIT_ERRORS.ACTIVE_FULL)) {
+        setLimitError(
+          `Maximum of ${MAX_ACTIVE_ITEMS} active items reached. Delete or archive an active item before restoring.`
+        );
+      }
+    }
     startTransition(() => {
       router.refresh();
     });
@@ -246,12 +310,56 @@ export function ArchiveFeed({
     );
   };
 
+  const ownedArchivedCount = notes.filter(
+    (n) => (n.accessRole ?? 'owner') === 'owner'
+  ).length;
+
   return (
     <div className="space-y-5 pb-12">
+      {/* Archive Warning Banner (shown at 45–50 archived items) */}
+      {ownedArchivedCount >= ARCHIVE_WARNING_THRESHOLD && (
+        <div
+          role="alert"
+          data-testid="archive-limit-warning"
+          className={`flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium border shadow-2xs ${
+            ownedArchivedCount >= MAX_ARCHIVED_ITEMS
+              ? 'bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800/60'
+              : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/60'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>
+            {ownedArchivedCount >= MAX_ARCHIVED_ITEMS
+              ? `Archive limit reached (${ownedArchivedCount}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`
+              : `You can only archive ${MAX_ARCHIVED_ITEMS - ownedArchivedCount} more ${
+                  MAX_ARCHIVED_ITEMS - ownedArchivedCount === 1 ? 'item' : 'items'
+                } (${ownedArchivedCount}/${MAX_ARCHIVED_ITEMS}). Delete older archives for further archiving.`}
+          </span>
+        </div>
+      )}
+
+      {limitError && (
+        <div
+          role="alert"
+          data-testid="limit-error-banner"
+          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium border bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-200 border-red-200 dark:border-red-800/60"
+        >
+          <span>{limitError}</span>
+          <button
+            type="button"
+            onClick={() => setLimitError(null)}
+            aria-label="Dismiss limit warning"
+            className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Summary bar */}
       <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>
-          {notes.length} {notes.length === 1 ? 'archived card' : 'archived cards'} · Sorted newest first
+          {ownedArchivedCount}/{MAX_ARCHIVED_ITEMS} archived · Sorted newest first
         </span>
         <div className="flex items-center gap-3">
           {sortedAndFilteredNotes.length > 0 && (
