@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Archive, ArrowLeft, Brain } from 'lucide-react';
 import { ConnectionBadge } from './ConnectionBadge';
 import { DarkModeToggle } from './DarkModeToggle';
+import { TourTriggerButton } from './TourTriggerButton';
 import { UserMenu } from './UserMenu';
 
 interface AppHeaderProps {
@@ -74,6 +75,7 @@ export function AppHeader({
             </Link>
           )}
 
+          {currentView === 'home' && <TourTriggerButton />}
           <DarkModeToggle />
           <UserMenu userEmail={userEmail} userName={userName} />
         </div>

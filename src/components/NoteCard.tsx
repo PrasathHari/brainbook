@@ -502,6 +502,7 @@ export function NoteCard({
                   {note.category ? (
                     isOwner ? (
                       <button
+                        data-tour="note-category"
                         onClick={() => setShowCategoryMenu(!showCategoryMenu)}
                         className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors truncate"
                         title="Click to change category"
@@ -510,13 +511,17 @@ export function NoteCard({
                         <span className="capitalize truncate">{note.category.name}</span>
                       </button>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate">
+                      <span
+                        data-tour="note-category"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate"
+                      >
                         <span>{note.category.emoji}</span>
                         <span className="capitalize truncate">{note.category.name}</span>
                       </span>
                     )
                   ) : isOwner ? (
                     <button
+                      data-tour="note-category"
                       onClick={() => setShowCategoryMenu(!showCategoryMenu)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0"
                     >
@@ -579,6 +584,7 @@ export function NoteCard({
                   {isOwner && (
                     <button
                       type="button"
+                      data-tour="note-share"
                       onClick={() => setShowShareModal(true)}
                       className={`p-1.5 rounded-lg transition-all ${shares.length > 0
                         ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
@@ -657,6 +663,7 @@ export function NoteCard({
                       <div className="relative">
                         {canEdit ? (
                           <button
+                            data-tour="note-due-date"
                             onClick={() => setShowDatePicker(!showDatePicker)}
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${dueInfo?.isOverdue && !note.isCompleted
                               ? 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400 border border-red-200 dark:border-red-900/60'
@@ -776,6 +783,7 @@ export function NoteCard({
                 {isOwner && (
                   <div className="relative">
                     <button
+                      data-tour="note-tags"
                       onClick={() => setShowLabelMenu(!showLabelMenu)}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 transition-colors"
                       title="Add tag"

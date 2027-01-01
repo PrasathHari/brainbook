@@ -10,6 +10,7 @@ import { CategoryFilter } from './CategoryFilter';
 import { LabelFilter } from './LabelFilter';
 import { SearchBar } from './SearchBar';
 import { InstallPrompt } from './InstallPrompt';
+import { AppTour } from './AppTour';
 import { EmptyState } from './EmptyState';
 import { CaptureInput } from './CaptureInput';
 import { stripHtml } from '@/lib/rich-text';
@@ -1107,6 +1108,9 @@ export function NotesFeed({
     <div className="space-y-5 pb-16">
       {/* PWA Install Banner */}
       <InstallPrompt />
+
+      {/* Interactive Guided User Tour */}
+      <AppTour />
 
       {/* Offline / Syncing Status Banner */}
       {(!isOnline || isSyncing || pendingQueue.length > 0) && (

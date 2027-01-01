@@ -1,4 +1,7 @@
-import { Brain, Sparkles } from 'lucide-react';
+'use client';
+
+import { Brain, Compass, Sparkles } from 'lucide-react';
+import { startAppTour } from './AppTour';
 
 interface EmptyStateProps {
   filtered?: boolean;
@@ -18,7 +21,16 @@ export function EmptyState({ filtered }: EmptyStateProps) {
           ? 'Try switching to another category or capture something new above.'
           : 'Dump your thoughts above! Organize them with categories, tags, and due dates.'}
       </p>
+      {!filtered && (
+        <button
+          type="button"
+          onClick={startAppTour}
+          className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+        >
+          <Compass className="w-3.5 h-3.5" />
+          <span>Take a quick tour</span>
+        </button>
+      )}
     </div>
   );
 }
-

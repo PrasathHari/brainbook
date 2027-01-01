@@ -137,6 +137,7 @@ export function CaptureInput({
 
   return (
     <div
+      data-tour="capture-input"
       className={`relative w-full rounded-2xl bg-white dark:bg-slate-900 border shadow-sm focus-within:shadow-md transition-all duration-200 p-2 sm:p-3 ${
         isOnline
           ? 'border-slate-200 dark:border-slate-800 focus-within:border-blue-500 dark:focus-within:border-blue-500'
@@ -187,6 +188,7 @@ export function CaptureInput({
             onClick={handleOpenRichMode}
             disabled={disabled}
             data-testid="toggle-rich-capture"
+            data-tour="rich-capture"
             title="Switch to WYSIWYG editor"
             aria-label="Open rich text editor"
             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
