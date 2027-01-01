@@ -1,5 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { after } from 'next/server';
 import postgres from 'postgres';
 import * as schema from './schema';
 
@@ -48,20 +49,11 @@ function getSafeCloudflareContext(): CloudflareContext | null {
   }
 }
 
-// Reuse a single client within the lifetime of a single Cloudflare Worker request,
-// while never sharing TCP sockets across different Worker requests.
-const workerRequestDbCache = new WeakMap<object, DbClient>();
 let cachedNodeDb: DbClient | undefined;
 
 export function getDb(): DbClient {
   const cfContext = getSafeCloudflareContext();
   if (cfContext) {
-    const cacheKey = cfContext.ctx ?? cfContext;
-    const existing = workerRequestDbCache.get(cacheKey);
-    if (existing) {
-      return existing;
-    }
-
     const cfEnv = cfContext.env as {
       HYPERDRIVE?: { connectionString?: string };
       DATABASE_URL?: string;
@@ -71,16 +63,39 @@ export function getDb(): DbClient {
       cfEnv?.DATABASE_URL ||
       process.env.DATABASE_URL ||
       '';
+    if (!connectionString) {
+      throw new Error(
+        'Missing database connection string (HYPERDRIVE binding or DATABASE_URL).'
+      );
+    }
+
+    // On Cloudflare Workers, never cache/share a Postgres client or TCP socket
+    // across queries or requests (reusing cfContext/ctx stalled I/O and waitUntil()).
     const client = postgres(connectionString, {
       prepare: false,
       max: 1,
+      max_pipeline: 1,
       idle_timeout: 5,
       connect_timeout: 10,
+      query_timeout: 15,
       fetch_types: false,
     });
-    const dbInstance = drizzle(client, { schema });
-    workerRequestDbCache.set(cacheKey, dbInstance);
-    return dbInstance;
+
+    // Close the socket after the response finishes so Cloudflare Workers does not
+    // cancel waitUntil() on an open connection.
+    try {
+      after(async () => {
+        try {
+          await client.end({ timeout: 2 });
+        } catch {
+          // Ignore errors when closing an already-closed or failed socket
+        }
+      });
+    } catch {
+      // Ignore if invoked outside a Next.js request scope that supports after()
+    }
+
+    return drizzle(client, { schema });
   }
 
   if (!cachedNodeDb || process.env.NODE_ENV === 'test') {

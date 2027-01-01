@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { ServiceWorkerRegister } from '@/components/ServiceWorkerRegister';
 import './globals.css';
 
@@ -37,6 +38,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning className="h-full">
       <body className="min-h-full flex flex-col font-sans">
         <ServiceWorkerRegister />
+        <NavigationOverlay />
         {children}
       </body>
     </html>

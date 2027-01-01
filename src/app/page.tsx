@@ -33,7 +33,18 @@ export default async function HomePage() {
         getArchivedCount(),
       ]);
     } catch (err) {
-      console.error('Error fetching initial data:', err);
+      const cause =
+        err && typeof err === 'object' && 'cause' in err
+          ? (err as {
+              cause?: { name?: string; code?: string; message?: string };
+            }).cause
+          : undefined;
+      console.error('Error fetching initial data:', {
+        message: err instanceof Error ? err.message : String(err),
+        causeName: cause?.name,
+        causeCode: cause?.code,
+        causeMessage: cause?.message,
+      });
       if (isConnectivityFailure(err)) {
         offlineFallback = true;
       }
