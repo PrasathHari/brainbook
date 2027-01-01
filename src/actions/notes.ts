@@ -1,7 +1,6 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
-import { requireServerUser } from '@/lib/supabase/offline-auth';
+import { getCachedServerUser } from '@/lib/supabase/server';
 import { db } from '@/db';
 import {
   notes,
@@ -15,7 +14,7 @@ import {
   type Label,
   type ShareAccessLevel,
 } from '@/db/schema';
-import { eq, and, asc, desc, inArray, or, sql } from 'drizzle-orm';
+import { eq, and, asc, desc, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { isHtmlContent, sanitizeRichHtml, stripHtml } from '@/lib/rich-text';
 import {
@@ -37,8 +36,7 @@ async function countOwnedNotesByArchiveState(
 }
 
 async function getAuthenticatedUser() {
-  const supabase = await createClient();
-  return requireServerUser(supabase);
+  return getCachedServerUser();
 }
 
 export type NoteAccessRole = 'owner' | 'read' | 'edit';
@@ -66,24 +64,6 @@ export type NoteWithCategory = Note & {
   owner?: NoteOwnerInfo | null;
   shares?: NoteShareInfo[];
 };
-
-async function getUserSharedAccessMap(
-  userId: string
-): Promise<Map<string, ShareAccessLevel>> {
-  const rows = await db
-    .select({
-      noteId: noteShares.noteId,
-      accessLevel: noteShares.accessLevel,
-    })
-    .from(noteShares)
-    .where(eq(noteShares.userId, userId));
-
-  const map = new Map<string, ShareAccessLevel>();
-  for (const row of rows) {
-    map.set(row.noteId, row.accessLevel === 'edit' ? 'edit' : 'read');
-  }
-  return map;
-}
 
 async function resolveNoteAccess(
   noteId: string,
@@ -122,49 +102,55 @@ async function resolveNoteAccess(
 /** Fetch active (non-archived) notes owned by or shared with the current user */
 export async function getNotes(): Promise<NoteWithCategory[]> {
   const user = await getAuthenticatedUser();
-  const sharedMap = await getUserSharedAccessMap(user.id);
-  const sharedIds = Array.from(sharedMap.keys());
-
-  const accessFilter =
-    sharedIds.length > 0
-      ? or(eq(notes.userId, user.id), inArray(notes.id, sharedIds))
-      : eq(notes.userId, user.id);
 
   const userNotes = await db
     .select({
       note: notes,
       category: categories,
+      sharedAccessLevel: noteShares.accessLevel,
     })
     .from(notes)
     .leftJoin(categories, eq(notes.categoryId, categories.id))
-    .where(and(accessFilter, eq(notes.isArchived, false)))
+    .leftJoin(
+      noteShares,
+      and(eq(noteShares.noteId, notes.id), eq(noteShares.userId, user.id))
+    )
+    .where(
+      and(
+        or(eq(notes.userId, user.id), isNotNull(noteShares.id)),
+        eq(notes.isArchived, false)
+      )
+    )
     .orderBy(desc(notes.isPinned), asc(notes.sortOrder), desc(notes.createdAt));
 
-  return attachLabelsToNotes(userNotes, user.id, sharedMap);
+  return attachLabelsToNotes(userNotes, user.id);
 }
 
 /** Fetch archived/completed notes sorted strictly by date descending */
 export async function getArchivedNotes(): Promise<NoteWithCategory[]> {
   const user = await getAuthenticatedUser();
-  const sharedMap = await getUserSharedAccessMap(user.id);
-  const sharedIds = Array.from(sharedMap.keys());
-
-  const accessFilter =
-    sharedIds.length > 0
-      ? or(eq(notes.userId, user.id), inArray(notes.id, sharedIds))
-      : eq(notes.userId, user.id);
 
   const userNotes = await db
     .select({
       note: notes,
       category: categories,
+      sharedAccessLevel: noteShares.accessLevel,
     })
     .from(notes)
     .leftJoin(categories, eq(notes.categoryId, categories.id))
-    .where(and(accessFilter, eq(notes.isArchived, true)))
+    .leftJoin(
+      noteShares,
+      and(eq(noteShares.noteId, notes.id), eq(noteShares.userId, user.id))
+    )
+    .where(
+      and(
+        or(eq(notes.userId, user.id), isNotNull(noteShares.id)),
+        eq(notes.isArchived, true)
+      )
+    )
     .orderBy(desc(notes.updatedAt), desc(notes.createdAt));
 
-  return attachLabelsToNotes(userNotes, user.id, sharedMap);
+  return attachLabelsToNotes(userNotes, user.id);
 }
 
 /** Count active notes owned by the current user */
@@ -180,9 +166,12 @@ export async function getArchivedCount(): Promise<number> {
 }
 
 async function attachLabelsToNotes(
-  userNotes: { note: Note; category: Category | null }[],
-  currentUserId: string,
-  sharedMap: Map<string, ShareAccessLevel>
+  userNotes: {
+    note: Note;
+    category: Category | null;
+    sharedAccessLevel: string | null;
+  }[],
+  currentUserId: string
 ): Promise<NoteWithCategory[]> {
   if (userNotes.length === 0) {
     return [];
@@ -261,11 +250,13 @@ async function attachLabelsToNotes(
     ownersById.set(row.id, row);
   }
 
-  return userNotes.map(({ note, category }) => {
+  return userNotes.map(({ note, category, sharedAccessLevel }) => {
     const isOwner = note.userId === currentUserId;
     const accessRole: NoteAccessRole = isOwner
       ? 'owner'
-      : sharedMap.get(note.id) || 'read';
+      : sharedAccessLevel === 'edit'
+        ? 'edit'
+        : 'read';
 
     return {
       ...note,

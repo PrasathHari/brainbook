@@ -1,7 +1,6 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
-import { requireServerUser } from '@/lib/supabase/offline-auth';
+import { getCachedServerUser } from '@/lib/supabase/server';
 import { db } from '@/db';
 import {
   notes,
@@ -66,8 +65,7 @@ export async function shareNote(
   recipientEmail: string,
   accessLevel: ShareAccessLevel
 ): Promise<ShareMutationResult> {
-  const supabase = await createClient();
-  const user = await requireServerUser(supabase);
+  const user = await getCachedServerUser();
 
   if (accessLevel !== 'read' && accessLevel !== 'edit') {
     return { ok: false, error: 'Invalid access level' };
@@ -127,8 +125,7 @@ export async function updateNoteShareAccess(
   targetUserId: string,
   accessLevel: ShareAccessLevel
 ): Promise<ShareMutationResult> {
-  const supabase = await createClient();
-  const user = await requireServerUser(supabase);
+  const user = await getCachedServerUser();
 
   if (accessLevel !== 'read' && accessLevel !== 'edit') {
     return { ok: false, error: 'Invalid access level' };
@@ -157,8 +154,7 @@ export async function removeNoteShare(
   noteId: string,
   targetUserId: string
 ): Promise<ShareMutationResult> {
-  const supabase = await createClient();
-  const user = await requireServerUser(supabase);
+  const user = await getCachedServerUser();
 
   const ownership = await verifyNoteOwner(noteId, user.id);
   if (!ownership.ok) {

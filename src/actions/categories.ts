@@ -1,15 +1,13 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
-import { requireServerUser } from '@/lib/supabase/offline-auth';
+import { getCachedServerUser } from '@/lib/supabase/server';
 import { db } from '@/db';
 import { categories, notes, type Category } from '@/db/schema';
 import { eq, and, asc } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
 async function getAuthenticatedUser() {
-  const supabase = await createClient();
-  return requireServerUser(supabase);
+  return getCachedServerUser();
 }
 
 /** Get all categories for current user */

@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, boolean, integer, timestamp, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, boolean, integer, timestamp, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
 import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 
 export const users = pgTable('users', {
@@ -26,21 +26,27 @@ export const categories = pgTable(
   ]
 );
 
-export const notes = pgTable('notes', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
-  categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
-  content: text('content').notNull(),
-  isPinned: boolean('is_pinned').default(false).notNull(),
-  sortOrder: integer('sort_order').default(0).notNull(),
-  isCompleted: boolean('is_completed').default(false).notNull(),
-  isArchived: boolean('is_archived').default(false).notNull(),
-  dueDate: timestamp('due_date', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const notes = pgTable(
+  'notes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    content: text('content').notNull(),
+    isPinned: boolean('is_pinned').default(false).notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isCompleted: boolean('is_completed').default(false).notNull(),
+    isArchived: boolean('is_archived').default(false).notNull(),
+    dueDate: timestamp('due_date', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('notes_user_archived_sort_idx').on(table.userId, table.isArchived, table.sortOrder),
+  ]
+);
 
 // User-defined context labels (e.g. "weekly-shop", "project-alpha")
 export const labels = pgTable(
@@ -95,6 +101,7 @@ export const noteShares = pgTable(
   },
   (table) => [
     uniqueIndex('note_shares_note_user_idx').on(table.noteId, table.userId),
+    index('note_shares_user_id_idx').on(table.userId),
   ]
 );
 

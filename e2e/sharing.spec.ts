@@ -212,11 +212,17 @@ test.describe('Multi-User Note Sharing & Access Control', () => {
       await editor.click();
       await pageB.keyboard.press('ControlOrMeta+a');
       await editor.fill(updatedText);
+      const saveResponsePromise = pageB.waitForResponse(
+        (res) =>
+          res.request().method() === 'POST' &&
+          res.url().startsWith('http://127.0.0.1:3005/')
+      );
       await pageB
         .locator('[data-testid="wysiwyg-editor"]')
         .getByRole('button', { name: 'Save' })
         .click();
       await expect(getNoteCard(pageB, updatedText)).toBeVisible();
+      await saveResponsePromise;
 
       // Owner & User C see the edited text
       await page.reload();

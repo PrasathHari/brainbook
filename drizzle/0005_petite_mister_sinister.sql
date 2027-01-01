@@ -1,0 +1,2 @@
+CREATE INDEX "note_shares_user_id_idx" ON "note_shares" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "notes_user_archived_sort_idx" ON "notes" USING btree ("user_id","is_archived","sort_order");

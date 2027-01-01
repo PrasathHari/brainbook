@@ -1,7 +1,5 @@
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { createClient } from '@/lib/supabase/server';
-import { getAuthenticatedUser } from '@/lib/supabase/offline-auth';
+import { getCachedAuthenticatedUser } from '@/lib/supabase/server';
 import {
   getArchivedNotes,
   getActiveCount,
@@ -16,14 +14,7 @@ import { AppHeader } from '@/components/AppHeader';
 export const dynamic = 'force-dynamic';
 
 export default async function ArchivePage() {
-  const [supabase, cookieStore] = await Promise.all([
-    createClient(),
-    cookies(),
-  ]);
-  const { user, offlineSession } = await getAuthenticatedUser(
-    supabase,
-    cookieStore.getAll()
-  );
+  const { user, offlineSession } = await getCachedAuthenticatedUser();
 
   if (!user) {
     redirect('/login');

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const STATIC_CACHE = 'brainbook-static-v2';
 const PAGES_CACHE = 'brainbook-pages-v2';
+const warmedPages = new Set<string>();
 
 function isMutableDevStaticUrl(url: string): boolean {
   return (
@@ -52,97 +53,87 @@ export function ServiceWorkerRegister() {
     }
 
     let cancelled = false;
-    let observer: PerformanceObserver | null = null;
 
-    const registerAndWarmCache = async () => {
+    const registerWorker = async () => {
       try {
-        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        void reg.update().catch(() => {});
-        await navigator.serviceWorker.ready;
-        if (cancelled) return;
-
-        // Wait briefly for clients.claim() so subsequent fetches are controlled by the SW
-        if (!navigator.serviceWorker.controller) {
-          await new Promise<void>((resolve) => {
-            const timer = window.setTimeout(resolve, 2000);
-            navigator.serviceWorker.addEventListener(
-              'controllerchange',
-              () => {
-                window.clearTimeout(timer);
-                resolve();
-              },
-              { once: true }
-            );
-          });
-        }
-        if (cancelled) return;
-
-        // Always refresh the authenticated page shell and its static assets when online
-        if (
-          (pathname === '/' || pathname === '/archive') &&
-          navigator.onLine &&
-          'caches' in window
-        ) {
-          const htmlStaticUrls: string[] = [];
-          const res = await fetch(pathname, {
-            credentials: 'same-origin',
-            headers: { 'x-sw-precache': '1' },
-          }).catch(() => null);
-
-          if (res && res.ok && !res.redirected) {
-            const pageCache = await caches.open(PAGES_CACHE);
-            await pageCache.put(pathname, res.clone());
-            const html = await res.text().catch(() => '');
-            const matches = html.match(/\/_next\/static\/[^"'\s)\\<>]+/g) || [];
-            htmlStaticUrls.push(...matches);
-          }
-
-          const domAssetUrls = Array.from(
-            document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
-              'script[src*="/_next/static/"], link[href*="/_next/static/"]'
-            )
-          )
-            .map((el) => (el instanceof HTMLScriptElement ? el.src : el.href))
-            .filter(Boolean);
-
-          const perfAssetUrls = performance
-            .getEntriesByType('resource')
-            .map((entry) => entry.name)
-            .filter((name) => name.includes('/_next/static/'));
-
-          await cacheStaticAssetUrls([
-            ...htmlStaticUrls,
-            ...domAssetUrls,
-            ...perfAssetUrls,
-          ]);
-
-          if (typeof PerformanceObserver !== 'undefined') {
-            observer = new PerformanceObserver((list) => {
-              const lazyUrls = list
-                .getEntries()
-                .map((entry) => entry.name)
-                .filter((name) => name.includes('/_next/static/'));
-              if (lazyUrls.length > 0) {
-                void cacheStaticAssetUrls(lazyUrls);
-              }
-            });
-            try {
-              observer.observe({ entryTypes: ['resource'] });
-            } catch {
-              // Ignore unsupported observer options
-            }
-          }
-        }
+        await navigator.serviceWorker.register('/sw.js', { scope: '/' });
       } catch (err) {
         console.error('Service worker registration failed:', err);
       }
     };
 
-    void registerAndWarmCache();
+    void registerWorker();
 
     return () => {
       cancelled = true;
-      observer?.disconnect();
+      void cancelled;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    if (pathname !== '/' && pathname !== '/archive') return;
+    if (!navigator.onLine || !('caches' in window)) return;
+    if (warmedPages.has(pathname)) return;
+
+    let cancelled = false;
+
+    const warmOnce = async () => {
+      warmedPages.add(pathname);
+
+      // Warm-cache the page shell once per session so offline reload works,
+      // without refetching on every navigation or looping in a PerformanceObserver.
+      const res = await fetch(pathname, {
+        credentials: 'same-origin',
+        headers: { 'x-sw-precache': '1' },
+      }).catch(() => null);
+
+      if (cancelled) return;
+
+      const htmlStaticUrls: string[] = [];
+      if (res && res.ok && !res.redirected) {
+        const pageCache = await caches.open(PAGES_CACHE);
+        await pageCache.put(pathname, res.clone());
+        const html = await res.text().catch(() => '');
+        const matches = html.match(/\/_next\/static\/[^"'\s)\\<>]+/g) || [];
+        htmlStaticUrls.push(...matches);
+      } else {
+        warmedPages.delete(pathname);
+      }
+
+      if (cancelled) return;
+
+      const domAssetUrls = Array.from(
+        document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
+          'script[src*="/_next/static/"], link[href*="/_next/static/"]'
+        )
+      )
+        .map((el) => (el instanceof HTMLScriptElement ? el.src : el.href))
+        .filter((url) => url && !isMutableDevStaticUrl(url));
+
+      const perfAssetUrls = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter(
+          (name) => name.includes('/_next/static/') && !isMutableDevStaticUrl(name)
+        );
+
+      await cacheStaticAssetUrls([
+        ...htmlStaticUrls,
+        ...domAssetUrls,
+        ...perfAssetUrls,
+      ]);
+    };
+
+    const timer = window.setTimeout(() => {
+      void warmOnce();
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [pathname]);
 

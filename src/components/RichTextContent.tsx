@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import {
   isHtmlContent,
   sanitizeRichHtml,
@@ -22,6 +23,10 @@ export function RichTextContent({
   onToggleTaskCheckbox,
 }: RichTextContentProps) {
   const isHtml = isHtmlContent(content);
+  const sanitizedHtml = useMemo(
+    () => (isHtml ? sanitizeRichHtml(content) : ''),
+    [content, isHtml]
+  );
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -81,7 +86,7 @@ export function RichTextContent({
       onClick={handleContainerClick}
       title={readOnly ? undefined : 'Click to edit note'}
       className={`brainbook-prose ${baseClass}`}
-      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(content) }}
+      dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
     />
   );
 }

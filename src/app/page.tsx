@@ -1,10 +1,6 @@
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { createClient } from '@/lib/supabase/server';
-import {
-  getAuthenticatedUser,
-  isConnectivityFailure,
-} from '@/lib/supabase/offline-auth';
+import { getCachedAuthenticatedUser } from '@/lib/supabase/server';
+import { isConnectivityFailure } from '@/lib/supabase/offline-auth';
 import { getNotes, getArchivedCount, type NoteWithCategory } from '@/actions/notes';
 import { getCategories } from '@/actions/categories';
 import { getLabels } from '@/actions/labels';
@@ -15,14 +11,7 @@ import { AppHeader } from '@/components/AppHeader';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [supabase, cookieStore] = await Promise.all([
-    createClient(),
-    cookies(),
-  ]);
-  const { user, offlineSession } = await getAuthenticatedUser(
-    supabase,
-    cookieStore.getAll()
-  );
+  const { user, offlineSession } = await getCachedAuthenticatedUser();
 
   if (!user) {
     redirect('/login');
