@@ -56,7 +56,8 @@ let cachedNodeDb: DbClient | undefined;
 export function getDb(): DbClient {
   const cfContext = getSafeCloudflareContext();
   if (cfContext) {
-    const existing = workerRequestDbCache.get(cfContext);
+    const cacheKey = cfContext.ctx ?? cfContext;
+    const existing = workerRequestDbCache.get(cacheKey);
     if (existing) {
       return existing;
     }
@@ -73,9 +74,12 @@ export function getDb(): DbClient {
     const client = postgres(connectionString, {
       prepare: false,
       max: 1,
+      idle_timeout: 5,
+      connect_timeout: 10,
+      fetch_types: false,
     });
     const dbInstance = drizzle(client, { schema });
-    workerRequestDbCache.set(cfContext, dbInstance);
+    workerRequestDbCache.set(cacheKey, dbInstance);
     return dbInstance;
   }
 
